@@ -6,8 +6,13 @@ const ENCODER = new TextEncoder()
 
 const HEX_PATTERN = /^(0x)?[0-9a-fA-F]*$/i
 
-function hasToHexMethod(value: unknown): value is { toHex(): string } {
-  return typeof value === 'object' && value !== null && typeof (value as { toHex?: unknown }).toHex === 'function'
+function hasMethod<Name extends string>(value: unknown, name: Name): value is Record<Name, () => unknown> {
+  return typeof value === 'object' && value !== null && typeof (value as Record<Name, unknown>)[name] === 'function'
+}
+
+// Structural, so a Bytes from another copy of core-sdk is recognised too.
+export function isBytes(value: unknown): value is Bytes {
+  return hasMethod(value, 'toUint8Array')
 }
 
 /**
@@ -40,8 +45,10 @@ export class Bytes {
       this.bytes = bytes.slice()
     } else {
       const unknownInput = bytes as unknown
-      if (hasToHexMethod(unknownInput)) {
-        this.bytes = hexToUint8Array(unknownInput.toHex())
+      if (isBytes(unknownInput)) {
+        this.bytes = new Uint8Array(unknownInput.toUint8Array())
+      } else if (hasMethod(unknownInput, 'toHex')) {
+        this.bytes = hexToUint8Array(String(unknownInput.toHex()))
       } else {
         throw new Error(`Bytes#constructor: unsupported type: ${typeof bytes}`)
       }
@@ -73,7 +80,7 @@ export class Bytes {
    * Concatenates any number of byte arrays (or Bytes instances) into one new array.
    */
   static concat(...arrays: (Uint8Array | Bytes)[]): Uint8Array {
-    const normalized = arrays.map(array => (array instanceof Bytes ? array.toUint8Array() : array))
+    const normalized = arrays.map(array => (isBytes(array) ? array.toUint8Array() : array))
     const totalLength = normalized.reduce((sum, array) => sum + array.length, 0)
     const result = new Uint8Array(totalLength)
     let offset = 0
