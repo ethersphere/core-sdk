@@ -7,5 +7,17 @@
   "calculateChunkAddress full 4096-byte chunk": {
     "mean": 0.18828438893072386,
     "hz": 5311.114775255922
+  },
+  "calculateChunkAddress short 100-byte chunk": {
+    "mean": 0.01389764989715896,
+    "hz": 71954.61156381741
+  },
+  "calculateChunkAddress intermediate chunk with 64 references": {
+    "mean": 0.0932354667163888,
+    "hz": 10725.532195187921
+  },
+  "ChunkBuilder.hash full 4096-byte chunk": {
+    "mean": 0.1837027806759767,
+    "hz": 5443.575738593992
   }
 }

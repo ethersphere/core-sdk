@@ -1,7 +1,7 @@
 import { numberToUint64 } from '../bytes/encoding.js'
 import { Reference } from '../bytes/reference.js'
 import { encryptData, encryptSpan } from '../encryption/stream-cipher.js'
-import { calculateChunkAddress } from './bmt.js'
+import { calculateChunkAddress, calculateChunkAddressFromParts } from './bmt.js'
 import { Uint8ArrayReader, Uint8ArrayWriter } from './byte-cursor.js'
 import { Bytes } from '../bytes/bytes.js'
 
@@ -30,7 +30,7 @@ export class ChunkBuilder {
    * Computes the unencrypted BMT address of this chunk.
    */
   hash(): Reference {
-    return calculateChunkAddress(this.build())
+    return calculateChunkAddressFromParts(numberToUint64(this.span, 'LE'), this.writer.buffer)
   }
 
   /**
