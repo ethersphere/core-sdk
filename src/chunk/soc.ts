@@ -1,4 +1,4 @@
-import { Bytes } from '../bytes/bytes.js'
+import { Bytes, isBytes } from '../bytes/bytes.js'
 import { hexToUint8Array, numberToUint256, uint256ToNumber } from '../bytes/encoding.js'
 import { EthAddress } from '../bytes/eth-address.js'
 import { Identifier } from '../bytes/identifier.js'
@@ -127,7 +127,7 @@ export function unmarshalSingleOwnerChunk(
   data: Bytes | Uint8Array,
   address: Reference | Uint8Array | string,
 ): SingleOwnerChunk {
-  const bytes = data instanceof Bytes ? data.toUint8Array() : data
+  const bytes = isBytes(data) ? data.toUint8Array() : data
   const expectedAddress = new Reference(address)
   const identifier = new Identifier(Bytes.fromSlice(bytes, 0, Identifier.LENGTH))
   const signature = bytes.slice(SOC_SIGNATURE_OFFSET, SOC_SIGNATURE_OFFSET + SIGNATURE_LENGTH)
