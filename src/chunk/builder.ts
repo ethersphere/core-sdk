@@ -35,17 +35,16 @@ export class ChunkBuilder {
 
   /**
    * Encrypts this chunk with `key` (generating a random one if omitted) and
-   * returns the resulting address alongside the key used.
+   * returns the resulting address, the key used and the encrypted span || payload.
    */
-  encryptedHash(key?: Uint8Array): { address: Reference; key: Uint8Array } {
+  encryptedHash(key?: Uint8Array): { address: Reference; key: Uint8Array; data: Uint8Array } {
     if (!key) {
       key = new Uint8Array(32)
       crypto.getRandomValues(key)
     }
-    const encSpan = encryptSpan(key, numberToUint64(this.span, 'LE'))
-    const encPayload = encryptData(key, this.writer.buffer)
+    const data = Bytes.concat(encryptSpan(key, numberToUint64(this.span, 'LE')), encryptData(key, this.writer.buffer))
 
-    return { address: calculateChunkAddress(Bytes.concat(encSpan, encPayload)), key }
+    return { address: calculateChunkAddress(data), key, data }
   }
 }
 
@@ -53,8 +52,8 @@ export function unpaddedChunkData(chunk: ChunkBuilder): Uint8Array {
   return Bytes.concat(numberToUint64(chunk.span, 'LE'), chunk.writer.buffer.subarray(0, chunk.writer.cursor))
 }
 
-/** A sealed chunk awaiting upload, with its address and its encryption key if encrypted. */
-export type ChunkEntry = { chunk: ChunkBuilder; address?: Reference; key?: Uint8Array }
+/** A sealed chunk awaiting upload, with its address, and its key and ciphertext if encrypted. */
+export type ChunkEntry = { chunk: ChunkBuilder; address?: Reference; key?: Uint8Array; encryptedData?: Uint8Array }
 
 type PendingEntry = { entry: ChunkEntry; ref: Uint8Array; span: bigint }
 
@@ -132,11 +131,15 @@ export class ChunkTreeBuilder {
     this.hasParity[level] = false
 
     if (this.encrypted) {
-      const { address, key } = this.chunks[level]!.encryptedHash()
+      const { address, key, data } = this.chunks[level]!.encryptedHash()
       const ref = new Uint8Array(64)
       ref.set(address.toUint8Array())
       ref.set(key, 32)
-      this.pending[level]!.push({ entry: { chunk: this.chunks[level]!, address, key }, ref, span: originalSpan })
+      this.pending[level]!.push({
+        entry: { chunk: this.chunks[level]!, address, key, encryptedData: data },
+        ref,
+        span: originalSpan,
+      })
     } else {
       const address = this.chunks[level]!.hash()
       this.pending[level]!.push({

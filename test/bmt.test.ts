@@ -59,6 +59,25 @@ describe('calculateChunkAddress', () => {
     })
   }
 
+  const trailingZeroCases: [string, (payload: Uint8Array) => void][] = [
+    ['an all-zero full chunk', () => {}],
+    ['a full chunk whose only non-zero byte is the first', payload => (payload[0] = 1)],
+    ['a full chunk whose only non-zero byte is the last', payload => (payload[4095] = 1)],
+    ['a full chunk with an odd number of non-zero leading segments', payload => payload.fill(9, 0, 32 * 5)],
+    ['a full chunk with non-zero data in the middle only', payload => payload.fill(3, 2000, 2100)],
+    ['a full chunk with zero bytes inside a non-zero segment', payload => payload.set([1, 0, 0, 0, 2], 63)],
+  ]
+
+  for (const [label, fill] of trailingZeroCases) {
+    it(`matches an independent reference implementation for ${label}`, () => {
+      const chunkContent = new Uint8Array(8 + 4096)
+      chunkContent[1] = 0x10
+      fill(chunkContent.subarray(8))
+
+      expect(calculateChunkAddress(chunkContent).toUint8Array()).toEqual(referenceCalculateChunkAddress(chunkContent))
+    })
+  }
+
   it('is sensitive to a single changed payload byte', () => {
     const a = new Uint8Array(8 + 32)
     const b = new Uint8Array(8 + 32)

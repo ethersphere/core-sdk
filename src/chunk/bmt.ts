@@ -1,6 +1,5 @@
-import { partition } from '../bytes/encoding.js'
 import { Reference } from '../bytes/reference.js'
-import { keccak256 } from '../crypto/keccak.js'
+import { keccak256, SingleBlockKeccak256 } from '../crypto/keccak.js'
 import { Bytes } from '../bytes/bytes.js'
 
 const MAX_CHUNK_PAYLOAD_SIZE = 4096
@@ -26,22 +25,42 @@ export function calculateChunkAddress(chunkContent: Uint8Array): Reference {
   return new Reference(keccak256(Bytes.concat(span, rootHash)))
 }
 
+const SEGMENT_COUNT = MAX_CHUNK_PAYLOAD_SIZE / SEGMENT_SIZE
+const ZERO_SUBTREE_ROOTS = zeroSubtreeRoots()
+
+function zeroSubtreeRoots(): Uint8Array[] {
+  const roots: Uint8Array[] = [new Uint8Array(SEGMENT_SIZE)]
+  for (let width = 1; width < SEGMENT_COUNT; width *= 2) {
+    const previous = roots[roots.length - 1]!
+    roots.push(keccak256(Bytes.concat(previous, previous)))
+  }
+
+  return roots
+}
+
 function calculateBmtRootHash(payload: Uint8Array): Uint8Array {
   if (payload.length > MAX_CHUNK_PAYLOAD_SIZE) {
     throw new Error(`payload size ${payload.length} exceeds maximum chunk payload size ${MAX_CHUNK_PAYLOAD_SIZE}`)
   }
 
-  const input = new Uint8Array(MAX_CHUNK_PAYLOAD_SIZE)
-  input.set(payload)
+  let usedLength = payload.length
+  while (usedLength > 0 && payload[usedLength - 1] === 0) usedLength--
+  if (usedLength === 0) return ZERO_SUBTREE_ROOTS[ZERO_SUBTREE_ROOTS.length - 1]!
 
-  let segments: Uint8Array[] = partition(input, SEGMENT_SIZE)
-  while (segments.length > 1) {
-    const next: Uint8Array[] = []
-    for (let i = 0; i < segments.length; i += 2) {
-      next.push(keccak256(Bytes.concat(segments[i]!, segments[i + 1]!)))
+  const tree = new Uint8Array(MAX_CHUNK_PAYLOAD_SIZE)
+  tree.set(payload.subarray(0, usedLength))
+  const hasher = new SingleBlockKeccak256()
+  let usedSegments = Math.ceil(usedLength / SEGMENT_SIZE)
+
+  for (let height = 0, width = SEGMENT_COUNT; width > 1; height++, width /= 2) {
+    if (usedSegments % 2 === 1) {
+      tree.set(ZERO_SUBTREE_ROOTS[height]!, usedSegments * SEGMENT_SIZE)
     }
-    segments = next
+    usedSegments = Math.ceil(usedSegments / 2)
+    for (let i = 0; i < usedSegments; i++) {
+      hasher.hash(tree, i * 2 * SEGMENT_SIZE, 2 * SEGMENT_SIZE, tree, i * SEGMENT_SIZE)
+    }
   }
 
-  return segments[0]!
+  return tree.slice(0, SEGMENT_SIZE)
 }

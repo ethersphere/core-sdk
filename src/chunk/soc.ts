@@ -1,5 +1,5 @@
 import { Bytes } from '../bytes/bytes.js'
-import { hexToUint8Array, numberToUint256, numberToUint64, uint256ToNumber } from '../bytes/encoding.js'
+import { hexToUint8Array, numberToUint256, uint256ToNumber } from '../bytes/encoding.js'
 import { EthAddress } from '../bytes/eth-address.js'
 import { Identifier } from '../bytes/identifier.js'
 import { Reference } from '../bytes/reference.js'
@@ -8,7 +8,6 @@ import { Span } from '../bytes/span.js'
 import { recoverPublicKey, signMessage } from '../crypto/ecdsa.js'
 import { keccak256 } from '../crypto/keccak.js'
 import { privateKeyToPublicKey, publicKeyToAddress } from '../crypto/keys.js'
-import { encryptData, encryptSpan } from '../encryption/stream-cipher.js'
 import { calculateChunkAddress } from './bmt.js'
 import type { Chunk } from './cac.js'
 import { ChunkBuilder } from './builder.js'
@@ -228,16 +227,21 @@ export function makeEncryptedReplicas(
 ): Array<{ address: Reference; data: Uint8Array }> {
   if (redundancyLevel === 0) return []
 
-  const encryptedAddress = rootChunk.encryptedHash(key).address.toUint8Array()
-  const identifiers = replicaIdentifiers(encryptedAddress, redundancyLevel)
-  const encryptedBody = Bytes.concat(
-    encryptSpan(key, numberToUint64(rootChunk.span, 'LE')),
-    encryptData(key, rootChunk.writer.buffer),
-  )
+  const { address, data } = rootChunk.encryptedHash(key)
 
-  return identifiers.map(identifier => {
-    const signature = signSoc(identifier, encryptedAddress, REPLICAS_PRIVATE_KEY)
-    const data = Bytes.concat(identifier, signature, encryptedBody)
+  return makeReplicasOfEncryptedChunk(address, data, redundancyLevel)
+}
+
+export function makeReplicasOfEncryptedChunk(
+  encryptedAddress: Reference,
+  encryptedData: Uint8Array,
+  redundancyLevel: number,
+): Array<{ address: Reference; data: Uint8Array }> {
+  const address = encryptedAddress.toUint8Array()
+
+  return replicaIdentifiers(address, redundancyLevel).map(identifier => {
+    const signature = signSoc(identifier, address, REPLICAS_PRIVATE_KEY)
+    const data = Bytes.concat(identifier, signature, encryptedData)
 
     return { address: makeSOCAddress(identifier, REPLICAS_OWNER), data }
   })

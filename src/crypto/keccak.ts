@@ -70,6 +70,47 @@ export function keccak256(bytes: Uint8Array): Uint8Array {
   return squeeze(absorb(new Array(50).fill(0) as KeccakState, divideToBlocks(bytes, 0b00000001)))
 }
 
+const RATE = 136
+
+/**
+ * Keccak-256 for inputs shorter than one 136-byte block, reusing its buffers so hot loops don't allocate.
+ */
+export class SingleBlockKeccak256 {
+  private readonly state = new Array(50).fill(0) as KeccakState
+  private readonly block = new Uint8Array(RATE)
+  private readonly view = new DataView(this.block.buffer)
+
+  hash(input: Uint8Array, inputOffset: number, length: number, output: Uint8Array, outputOffset: number): void {
+    if (length >= RATE) {
+      throw new RangeError(`Single-block keccak input too long: ${length}`)
+    }
+    const { state, block, view } = this
+    block.fill(0)
+    block.set(input.subarray(inputOffset, inputOffset + length))
+    block[length] = 0b00000001
+    block[RATE - 1] = block[RATE - 1]! | 0b10000000
+    for (let i = 0; i < 34; i += 2) {
+      state[i] = view.getInt32((i + 1) * 4, true)
+      state[i + 1] = view.getInt32(i * 4, true)
+    }
+    for (let i = 34; i < 50; i++) {
+      state[i] = 0
+    }
+    keccakPermutate(state)
+    for (let i = 0; i < 8; i += 2) {
+      writeInt32LE(output, outputOffset + i * 4, state[i + 1]!)
+      writeInt32LE(output, outputOffset + i * 4 + 4, state[i]!)
+    }
+  }
+}
+
+function writeInt32LE(output: Uint8Array, offset: number, value: number): void {
+  output[offset] = value
+  output[offset + 1] = value >>> 8
+  output[offset + 2] = value >>> 16
+  output[offset + 3] = value >>> 24
+}
+
 // noUncheckedIndexedAccess can't prove bounds for these computed indices, but
 // every access here is bounds-safe by construction (loop limits matching the
 // array's known length). Asserted inline rather than through a shared helper
