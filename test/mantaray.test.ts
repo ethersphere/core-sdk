@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { hexToUint8Array, uint8ArrayToHex } from '../src/bytes/encoding.js'
 import { Uint8ArrayReader } from '../src/chunk/byte-cursor.js'
+import { SplitChunk } from '../src/chunk/chunk-splitter.js'
 import { Fork } from '../src/mantaray/fork.js'
 import { MantarayNode } from '../src/mantaray/node.js'
 
@@ -172,8 +173,8 @@ describe('MantarayNode.calculateSelfAddress / saveRecursively', () => {
 
   it('saveRecursively stores every node via onChunk and produces a self-consistent tree', async () => {
     const store = new Map<string, Uint8Array>()
-    const onChunk = async (chunk: { hash(): { toHex(): string }; build(): Uint8Array }) => {
-      store.set(chunk.hash().toHex(), chunk.build())
+    const onChunk = async (chunk: SplitChunk) => {
+      store.set(chunk.address.toHex(), chunk.data)
     }
 
     const root = new MantarayNode()
@@ -181,11 +182,10 @@ describe('MantarayNode.calculateSelfAddress / saveRecursively', () => {
     root.addFork('about.html', arbitraryReference(2))
     root.addFork('images/logo.png', arbitraryReference(3))
 
-    const { reference, rootChunk } = await root.saveRecursively(onChunk)
+    const { reference } = await root.saveRecursively(onChunk)
 
     expect(reference.length).toBe(32)
-    expect(uint8ArrayToHex(reference)).toBe(rootChunk.hash().toHex())
-    expect(store.has(uint8ArrayToHex(reference))).toBe(true)
+    expect(store.has(reference.toHex())).toBe(true)
 
     // Every fork's node got a real selfAddress assigned, and it matches a stored chunk.
     for (const fork of root.forks.values()) {
@@ -196,8 +196,8 @@ describe('MantarayNode.calculateSelfAddress / saveRecursively', () => {
 
   it('hydrate makes an unmarshaled subtree editable', async () => {
     const store = new Map<string, Uint8Array>()
-    const onChunk = async (chunk: { hash(): { toHex(): string }; build(): Uint8Array }) => {
-      store.set(chunk.hash().toHex(), chunk.build().slice(8))
+    const onChunk = async (chunk: SplitChunk) => {
+      store.set(chunk.address.toHex(), chunk.data.slice(8))
     }
     const hydrateAll = (node: MantarayNode) => {
       for (const fork of node.forks.values()) {
@@ -212,10 +212,10 @@ describe('MantarayNode.calculateSelfAddress / saveRecursively', () => {
     original.addFork('utils/b.ts', arbitraryReference(3))
     const { reference } = await original.saveRecursively(onChunk)
 
-    const stub = MantarayNode.unmarshalFromData(store.get(uint8ArrayToHex(reference))!, reference)
+    const stub = MantarayNode.unmarshalFromData(store.get(reference.toHex())!, reference.toUint8Array())
     expect(() => stub.removeFork('utils/')).toThrow(/not loaded/)
 
-    const root = MantarayNode.unmarshalFromData(store.get(uint8ArrayToHex(reference))!, reference)
+    const root = MantarayNode.unmarshalFromData(store.get(reference.toHex())!, reference.toUint8Array())
     hydrateAll(root)
     expect(root.find('utils/a.ts')?.obfuscationKey).toEqual(original.find('utils/a.ts')?.obfuscationKey)
 
@@ -229,24 +229,18 @@ describe('MantarayNode.calculateSelfAddress / saveRecursively', () => {
   })
 
   it('saveRecursively on an encrypted tree returns a 64-byte address||key reference', async () => {
-    const store = new Map<string, Uint8Array>()
-    const onChunk = async (
-      chunk: { encryptedHash(key?: Uint8Array): { address: { toHex(): string } } },
-      key?: Uint8Array,
-    ) => {
-      if (key) {
-        store.set(chunk.encryptedHash(key).address.toHex(), new Uint8Array(0))
-      }
+    const store = new Set<string>()
+    const onChunk = async (chunk: SplitChunk) => {
+      store.add(chunk.address.toHex())
     }
 
     const root = new MantarayNode({ encrypt: true })
     root.addFork('index.html', arbitraryReference(1))
 
-    const { reference, encryptionKey } = await root.saveRecursively(onChunk)
+    const { reference } = await root.saveRecursively(onChunk)
 
     expect(reference.length).toBe(64)
-    expect(encryptionKey).toBeDefined()
-    expect(encryptionKey!.length).toBe(32)
+    expect(store.has(uint8ArrayToHex(reference.toUint8Array().subarray(0, 32)))).toBe(true)
   })
 })
 

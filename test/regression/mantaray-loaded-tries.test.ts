@@ -1,39 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import { uint64ToNumber, uint8ArrayToHex } from '../../src/bytes/encoding.js'
-import { ChunkBuilder } from '../../src/chunk/builder.js'
+import { Reference } from '../../src/bytes/reference.js'
+import { SplitChunk } from '../../src/chunk/chunk-splitter.js'
+import { decryptChunk } from '../../src/encryption/stream-cipher.js'
 import { MantarayNode } from '../../src/mantaray/node.js'
 
 const reference = (value: number, length = 32) => new Uint8Array(length).fill(value)
 const hex = uint8ArrayToHex
 
-// Stores the plaintext chunk under its address (the encrypted address when there is a key), so
-// encrypted tries can be read back without decrypting. A node's selfAddress is address || key
-// when encrypted, so only its first 32 bytes are used to look it up.
 function makeStore() {
   const chunks = new Map<string, Uint8Array>()
 
   return {
-    onChunk: async (chunk: ChunkBuilder, key?: Uint8Array) => {
-      const address = key ? chunk.encryptedHash(key).address : chunk.hash()
-      chunks.set(address.toHex(), chunk.build())
+    onChunk: async (chunk: SplitChunk) => {
+      chunks.set(chunk.address.toHex(), chunk.data)
     },
-    // Every manifest node in these tests fits in one chunk, so its body is span || data.
-    load(selfAddress: Uint8Array): MantarayNode {
-      const body = chunks.get(hex(selfAddress.subarray(0, 32)))
+    // Every manifest node in these tests fits in one chunk.
+    load(selfAddress: Uint8Array | Reference): MantarayNode {
+      const address = new Reference(selfAddress).toUint8Array()
+      const body = chunks.get(hex(address.subarray(0, 32)))
       if (!body) {
-        throw new Error(`chunk ${hex(selfAddress.subarray(0, 32))} was never uploaded`)
+        throw new Error(`chunk ${hex(address.subarray(0, 32))} was never uploaded`)
       }
-      const span = Number(uint64ToNumber(body.subarray(0, 8), 'LE'))
 
-      return MantarayNode.unmarshalFromData(body.subarray(8, 8 + span), selfAddress)
+      return MantarayNode.unmarshalFromData(nodeData(body, address.subarray(32)), address)
     },
   }
+}
+
+function nodeData(body: Uint8Array, key: Uint8Array): Uint8Array {
+  if (key.length === 0) {
+    return body.subarray(8, 8 + Number(uint64ToNumber(body.subarray(0, 8), 'LE')))
+  }
+  const { span, data } = decryptChunk(body, key)
+
+  return data.subarray(0, Number(span))
 }
 
 type Store = ReturnType<typeof makeStore>
 
 /** Loads the whole trie at `selfAddress`, putting every loaded child in place of its stub. */
-function loadFully(store: Store, selfAddress: Uint8Array): MantarayNode {
+function loadFully(store: Store, selfAddress: Uint8Array | Reference): MantarayNode {
   const node = store.load(selfAddress)
   for (const fork of node.forks.values()) {
     const child = loadFully(store, fork.node.selfAddress!)
@@ -48,7 +55,7 @@ function loadFully(store: Store, selfAddress: Uint8Array): MantarayNode {
 }
 
 /** Every path with an entry in the stored trie at `root`, mapped to its target address as hex. */
-function readEntries(store: Store, root: Uint8Array): Map<string, string> {
+function readEntries(store: Store, root: Uint8Array | Reference): Map<string, string> {
   const entries = new Map<string, string>()
   const walk = (node: MantarayNode, prefix: string) => {
     for (const fork of node.forks.values()) {

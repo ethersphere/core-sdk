@@ -7,5 +7,9 @@
   "MantarayNode.marshal 100-file directory": {
     "mean": 0.0016609869579371213,
     "hz": 602051.686933147
+  },
+  "MantarayNode.saveRecursively 100-file directory at redundancy level 2": {
+    "mean": 129.00214999999994,
+    "hz": 7.751808787682999
   }
 }

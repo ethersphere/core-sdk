@@ -1,8 +1,7 @@
 import { commonPrefix, equals, hexToUint8Array, indexOf, numberToUint8, uint8ToNumber } from '../bytes/encoding.js'
 import { Reference } from '../bytes/reference.js'
 import { Uint8ArrayReader } from '../chunk/byte-cursor.js'
-import { ChunkBuilder, ChunkEntry, ChunkTreeBuilder } from '../chunk/builder.js'
-import { ChunkSplitter } from '../chunk/chunk-splitter.js'
+import { ChunkSplitter, SplitChunk } from '../chunk/chunk-splitter.js'
 import { xorCypher } from '../encryption/xor-cipher.js'
 import { Fork } from './fork.js'
 import { Bytes } from '../bytes/bytes.js'
@@ -55,6 +54,10 @@ interface MantarayNodeOptions {
   parent?: MantarayNode | null
   type?: number | null
   encrypt?: boolean
+}
+
+interface MantarayNodeSaveOptions {
+  redundancyLevel?: number
 }
 
 /**
@@ -432,53 +435,24 @@ export class MantarayNode {
     return (await ChunkSplitter.root(await this.marshal())).hash()
   }
 
-  /**
-   * Saves the node and its children recursively via the given `onChunk`
-   * callback - no network client involved, the caller decides how and where
-   * chunks get persisted.
-   *
-   * Returns the reference to the saved manifest (32 bytes, or 64 bytes -
-   * address || key - for an encrypted manifest) and the root chunk, so
-   * callers can also create dispersed replicas from it.
-   */
   async saveRecursively(
-    onChunk: (chunk: ChunkBuilder, key?: Uint8Array, address?: Reference) => Promise<void>,
-  ): Promise<{ reference: Uint8Array; rootChunk: ChunkBuilder; encryptionKey?: Uint8Array }> {
+    onChunk: (chunk: SplitChunk) => Promise<void>,
+    { redundancyLevel = 0 }: MantarayNodeSaveOptions = {},
+  ): Promise<{ reference: Reference }> {
+    const splitter = new ChunkSplitter({ encrypted: this.encrypt, redundancyLevel, onChunk })
+
     for (const fork of this.forks.values()) {
-      if (fork.node.persisted) {
-        continue
+      if (!fork.node.persisted) {
+        await fork.node.saveRecursively(onChunk, { redundancyLevel })
       }
-
-      await fork.node.saveRecursively(onChunk)
     }
 
-    const onBatch = async (batch: ChunkEntry[]): Promise<ChunkEntry[]> => {
-      for (const { chunk, key, address } of batch) {
-        await onChunk(chunk, key, address)
-      }
-
-      return []
-    }
-
-    const splitter = new ChunkTreeBuilder(onBatch, undefined, this.encrypt)
     await splitter.append(await this.marshal())
-    const rootChunk = await splitter.finalize()
-
-    if (this.encrypt) {
-      const { address, key } = rootChunk.encryptedHash()
-      await onChunk(rootChunk, key, address)
-      this.selfAddress = Bytes.concat(address.toUint8Array(), key)
-      this.persisted = true
-
-      return { reference: this.selfAddress, rootChunk, encryptionKey: key }
-    }
-
-    const address = rootChunk.hash()
-    await onChunk(rootChunk, undefined, address)
-    this.selfAddress = address.toUint8Array()
+    const reference = await splitter.finalize()
+    this.selfAddress = reference.toUint8Array()
     this.persisted = true
 
-    return { reference: this.selfAddress, rootChunk }
+    return { reference }
   }
 
   /**
