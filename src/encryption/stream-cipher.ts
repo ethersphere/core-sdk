@@ -1,5 +1,5 @@
 import { uint64ToNumber } from '../bytes/encoding.js'
-import { keccak256 } from '../crypto/keccak.js'
+import { SingleBlockKeccak256 } from '../crypto/keccak.js'
 
 // initCtr for the span field: ChunkSize / KeyLength = 4096 / 32 = 128
 const SPAN_ENCRYPT_INIT_CTR = 128
@@ -12,6 +12,9 @@ const SPAN_ENCRYPT_INIT_CTR = 128
 export function encryptSegments(key: Uint8Array, initCtr: number, data: Uint8Array): Uint8Array {
   const out = new Uint8Array(data.length)
   const buf = new Uint8Array(36)
+  const innerHash = new Uint8Array(32)
+  const segKey = new Uint8Array(32)
+  const hasher = new SingleBlockKeccak256()
   buf.set(key)
   for (let i = 0, offset = 0; offset < data.length; i++, offset += 32) {
     const ctr = (initCtr + i) >>> 0
@@ -19,7 +22,8 @@ export function encryptSegments(key: Uint8Array, initCtr: number, data: Uint8Arr
     buf[33] = (ctr >>> 8) & 0xff
     buf[34] = (ctr >>> 16) & 0xff
     buf[35] = (ctr >>> 24) & 0xff
-    const segKey = keccak256(keccak256(buf))
+    hasher.hash(buf, 0, buf.length, innerHash, 0)
+    hasher.hash(innerHash, 0, innerHash.length, segKey, 0)
     const end = Math.min(offset + 32, data.length)
     for (let j = offset; j < end; j++) {
       out[j] = data[j]! ^ segKey[j - offset]!

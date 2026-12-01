@@ -5,11 +5,11 @@
     "ci": false
   },
   "ChunkJoiner.collect 1MB payload": {
-    "mean": 0.5826406298020959,
-    "hz": 1716.323834710373
+    "mean": 0.606892580097086,
+    "hz": 1647.7380557857994
   },
   "ChunkJoiner.collect 1MB payload with verify": {
-    "mean": 69.6874499,
-    "hz": 14.349786101155638
+    "mean": 49.1097538181818,
+    "hz": 20.362553713917663
   }
 }

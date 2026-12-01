@@ -1,11 +1,9 @@
 import { Bytes } from '../bytes/bytes.js'
-import { numberToUint64 } from '../bytes/encoding.js'
 import { Reference } from '../bytes/reference.js'
-import { encryptData, encryptSpan } from '../encryption/stream-cipher.js'
 import { makeErasureBatch, makeIntermediateChunkHandler } from '../erasure-coding/batch.js'
 import { getMaxShards } from '../erasure-coding/levels.js'
 import { ChunkBuilder, ChunkTreeBuilder, unpaddedChunkData } from './builder.js'
-import { makeEncryptedReplicas, makeReplicas } from './soc.js'
+import { makeReplicas, makeReplicasOfEncryptedChunk } from './soc.js'
 
 const MAX_REDUNDANCY_LEVEL = 4
 
@@ -39,7 +37,9 @@ export class ChunkSplitter {
     this.redundancyLevel = redundancyLevel
     this.onChunk = onChunk
     this.tree = new ChunkTreeBuilder(
-      makeErasureBatch(redundancyLevel, encrypted, (chunk, key, address) => onChunk(toSplitChunk(chunk, key, address))),
+      makeErasureBatch(redundancyLevel, encrypted, (chunk, _key, address, encryptedData) =>
+        onChunk(toSplitChunk(chunk, address, encryptedData)),
+      ),
       getMaxShards(redundancyLevel, encrypted),
       encrypted,
       makeIntermediateChunkHandler(redundancyLevel),
@@ -70,8 +70,9 @@ export class ChunkSplitter {
     const tree = new ChunkTreeBuilder(ChunkTreeBuilder.NOOP, undefined, true)
     await tree.append(data)
     const root = await tree.finalize()
+    const { address, key } = root.encryptedHash()
 
-    return root.encryptedHash()
+    return { address, key }
   }
 
   async append(data: Uint8Array): Promise<void> {
@@ -96,9 +97,10 @@ export class ChunkSplitter {
   }
 
   private async emitEncryptedRoot(root: ChunkBuilder): Promise<Reference> {
-    const { address, key } = root.encryptedHash()
-    await this.onChunk({ address, data: encryptedChunkData(root, key) })
-    await this.emitAll(makeEncryptedReplicas(root, key, this.redundancyLevel))
+    const { address, key, data } = root.encryptedHash()
+    const replicas = makeReplicasOfEncryptedChunk(address, data, this.redundancyLevel)
+    await this.onChunk({ address, data })
+    await this.emitAll(replicas)
 
     return new Reference(Bytes.concat(address.toUint8Array(), key))
   }
@@ -116,14 +118,9 @@ export class ChunkSplitter {
   }
 }
 
-function toSplitChunk(chunk: ChunkBuilder, key?: Uint8Array, address?: Reference): SplitChunk {
-  if (key) {
-    return { address: address ?? chunk.encryptedHash(key).address, data: encryptedChunkData(chunk, key) }
+function toSplitChunk(chunk: ChunkBuilder, address?: Reference, encryptedData?: Uint8Array): SplitChunk {
+  return {
+    address: address ?? chunk.hash(),
+    data: encryptedData ?? unpaddedChunkData(chunk),
   }
-
-  return { address: address ?? chunk.hash(), data: unpaddedChunkData(chunk) }
-}
-
-function encryptedChunkData(chunk: ChunkBuilder, key: Uint8Array): Uint8Array {
-  return Bytes.concat(encryptSpan(key, numberToUint64(chunk.span, 'LE')), encryptData(key, chunk.writer.buffer))
 }

@@ -1,11 +1,9 @@
-import { numberToUint64, uint64ToNumber } from '../bytes/encoding.js'
+import { uint64ToNumber } from '../bytes/encoding.js'
 import { Reference } from '../bytes/reference.js'
 import { ChunkBuilder, ChunkEntry } from '../chunk/builder.js'
-import { encryptData, encryptSpan } from '../encryption/stream-cipher.js'
 import { getParities } from './levels.js'
 import { rsEncode } from './reed-solomon.js'
 import { encodeRedundancyLevel } from './span.js'
-import { Bytes } from '../bytes/bytes.js'
 
 // Constructs a ChunkBuilder from a 4104-byte raw shard (8-byte LE span + 4096-byte data).
 function chunkFromBytes(bytes: Uint8Array): ChunkBuilder {
@@ -31,55 +29,40 @@ export function makeIntermediateChunkHandler(level: number): (chunk: ChunkBuilde
 }
 
 /**
- * Returns an onBatch callback for ChunkSplitter that:
- *  1. Uploads all data chunks in the batch via onChunk
- *  2. Computes RS parity shards from the data chunk bytes
- *  3. Uploads parity chunks via onChunk
- *  4. Returns the parity ChunkEntry[] for the splitter to include in the parent tree node
+ * Returns an onBatch callback for ChunkSplitter that uploads the batch's data chunks and their
+ * RS parity chunks via onChunk, and returns the parity entries for the parent tree node.
  */
 export function makeErasureBatch(
   level: number,
   encrypted: boolean,
-  onChunk: (chunk: ChunkBuilder, key?: Uint8Array, address?: Reference) => Promise<void>,
+  onChunk: (chunk: ChunkBuilder, key?: Uint8Array, address?: Reference, encryptedData?: Uint8Array) => Promise<void>,
 ): (batch: ChunkEntry[]) => Promise<ChunkEntry[]> {
   return async (batch: ChunkEntry[]): Promise<ChunkEntry[]> => {
-    for (const { chunk, key, address } of batch) {
-      await onChunk(chunk, key, address)
-    }
-    if (level <= 0) return []
+    const parityEntries = level > 0 ? makeParityEntries(batch, level, encrypted) : []
 
-    if (encrypted) {
-      const parityCount = getParities(level, batch.length, true)
-      if (parityCount === 0) return []
-
-      const shardBytes = batch.map(({ chunk, key }) =>
-        Bytes.concat(encryptSpan(key!, numberToUint64(chunk.span, 'LE')), encryptData(key!, chunk.writer.buffer)),
-      )
-      const parityShards = rsEncode(shardBytes, parityCount)
-      const parityEntries: ChunkEntry[] = []
-      for (const bytes of parityShards) {
-        const parityChunk = chunkFromBytes(bytes)
-        const address = parityChunk.hash()
-        await onChunk(parityChunk, undefined, address)
-        parityEntries.push({ chunk: parityChunk, address })
-      }
-
-      return parityEntries
-    }
-
-    const parityCount = getParities(level, batch.length, false)
-    if (parityCount === 0) return []
-
-    const dataBytes = batch.map(({ chunk }) => chunk.build())
-    const parityShards = rsEncode(dataBytes, parityCount)
-    const parityEntries: ChunkEntry[] = []
-    for (const bytes of parityShards) {
-      const chunk = chunkFromBytes(bytes)
-      const address = chunk.hash()
-      await onChunk(chunk, undefined, address)
-      parityEntries.push({ chunk, address })
+    for (const { chunk, key, address, encryptedData } of [...batch, ...parityEntries]) {
+      await onChunk(chunk, key, address, encryptedData)
     }
 
     return parityEntries
   }
+}
+
+function makeParityEntries(batch: ChunkEntry[], level: number, encrypted: boolean): ChunkEntry[] {
+  const parityCount = getParities(level, batch.length, encrypted)
+  if (parityCount === 0) return []
+
+  const shards = batch.map(entry => (encrypted ? encryptedShard(entry) : entry.chunk.build()))
+
+  return rsEncode(shards, parityCount).map(bytes => {
+    const chunk = chunkFromBytes(bytes)
+
+    return { chunk, address: chunk.hash() }
+  })
+}
+
+function encryptedShard({ encryptedData }: ChunkEntry): Uint8Array {
+  if (!encryptedData) throw new Error('Encrypted erasure batch entry has no ciphertext')
+
+  return encryptedData
 }

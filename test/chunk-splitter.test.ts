@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { Bytes } from '../src/bytes/bytes.js'
 import { hexToUint8Array, uint8ArrayToHex } from '../src/bytes/encoding.js'
 import { calculateChunkAddress } from '../src/chunk/bmt.js'
+import { ChunkBuilder } from '../src/chunk/builder.js'
+import { Uint8ArrayReader } from '../src/chunk/byte-cursor.js'
 import { ChunkSplitter, SplitChunk } from '../src/chunk/chunk-splitter.js'
 import { ChunkJoiner } from '../src/chunk/joiner.js'
 import { REPLICAS_OWNER, unmarshalSingleOwnerChunk } from '../src/chunk/soc.js'
 import { keccak256 } from '../src/crypto/keccak.js'
+import { decryptChunk } from '../src/encryption/stream-cipher.js'
 
 const BEE_VECTORS = [
   {
@@ -281,5 +284,22 @@ describe('ChunkSplitter', () => {
     await splitter.finalize()
 
     await expect(splitter.finalize()).rejects.toThrow('ChunkSplitter is already finalized')
+  })
+})
+
+describe('ChunkBuilder.encryptedHash', () => {
+  it('returns the ciphertext its address is the hash of, which decrypts back to the chunk', () => {
+    const chunk = new ChunkBuilder()
+    chunk.writer.write(new Uint8ArrayReader(new Uint8Array(100).fill(7)))
+    chunk.span = 100n
+    const key = new Uint8Array(32).fill(3)
+
+    const { address, data } = chunk.encryptedHash(key)
+    const decrypted = decryptChunk(data, key)
+
+    expect(data).toHaveLength(8 + 4096)
+    expect(calculateChunkAddress(data).toHex()).toBe(address.toHex())
+    expect(decrypted.span).toBe(100n)
+    expect(decrypted.data).toEqual(chunk.writer.buffer)
   })
 })

@@ -22,3 +22,7 @@ bench('ChunkSplitter.split 1MB payload at redundancy level 2', async () => {
 bench('ChunkSplitter.split 1MB encrypted payload', async () => {
   await ChunkSplitter.split(data, { encrypted: true, onChunk })
 })
+
+bench('ChunkSplitter.split 1MB encrypted payload at redundancy level 2', async () => {
+  await ChunkSplitter.split(data, { encrypted: true, redundancyLevel: 2, onChunk })
+})
