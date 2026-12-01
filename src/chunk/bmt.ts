@@ -18,11 +18,7 @@ const SPAN_LENGTH = 8
  * @param chunkContent Chunk data, including the span and the payload.
  */
 export function calculateChunkAddress(chunkContent: Uint8Array): Reference {
-  const span = chunkContent.subarray(0, SPAN_LENGTH)
-  const payload = chunkContent.subarray(SPAN_LENGTH)
-  const rootHash = calculateBmtRootHash(payload)
-
-  return new Reference(keccak256(Bytes.concat(span, rootHash)))
+  return calculateChunkAddressFromParts(chunkContent.subarray(0, SPAN_LENGTH), chunkContent.subarray(SPAN_LENGTH))
 }
 
 const SEGMENT_COUNT = MAX_CHUNK_PAYLOAD_SIZE / SEGMENT_SIZE
@@ -38,18 +34,32 @@ function zeroSubtreeRoots(): Uint8Array[] {
   return roots
 }
 
-function calculateBmtRootHash(payload: Uint8Array): Uint8Array {
+export function calculateChunkAddressFromParts(span: Uint8Array, payload: Uint8Array): Reference {
   if (payload.length > MAX_CHUNK_PAYLOAD_SIZE) {
     throw new Error(`payload size ${payload.length} exceeds maximum chunk payload size ${MAX_CHUNK_PAYLOAD_SIZE}`)
   }
 
+  const buffer = new Uint8Array(SPAN_LENGTH + MAX_CHUNK_PAYLOAD_SIZE)
+  const hasher = new SingleBlockKeccak256()
+  hashBmtRootInPlace(buffer.subarray(SPAN_LENGTH), payload, hasher)
+
+  const spanOffset = SPAN_LENGTH - span.length
+  buffer.set(span, spanOffset)
+  const address = new Uint8Array(SEGMENT_SIZE)
+  hasher.hash(buffer, spanOffset, span.length + SEGMENT_SIZE, address, 0)
+
+  return new Reference(address)
+}
+
+function hashBmtRootInPlace(tree: Uint8Array, payload: Uint8Array, hasher: SingleBlockKeccak256): void {
   let usedLength = payload.length
   while (usedLength > 0 && payload[usedLength - 1] === 0) usedLength--
-  if (usedLength === 0) return ZERO_SUBTREE_ROOTS[ZERO_SUBTREE_ROOTS.length - 1]!
+  if (usedLength === 0) {
+    tree.set(ZERO_SUBTREE_ROOTS[ZERO_SUBTREE_ROOTS.length - 1]!)
+    return
+  }
 
-  const tree = new Uint8Array(MAX_CHUNK_PAYLOAD_SIZE)
   tree.set(payload.subarray(0, usedLength))
-  const hasher = new SingleBlockKeccak256()
   let usedSegments = Math.ceil(usedLength / SEGMENT_SIZE)
 
   for (let height = 0, width = SEGMENT_COUNT; width > 1; height++, width /= 2) {
@@ -61,6 +71,4 @@ function calculateBmtRootHash(payload: Uint8Array): Uint8Array {
       hasher.hash(tree, i * 2 * SEGMENT_SIZE, 2 * SEGMENT_SIZE, tree, i * SEGMENT_SIZE)
     }
   }
-
-  return tree.slice(0, SEGMENT_SIZE)
 }
