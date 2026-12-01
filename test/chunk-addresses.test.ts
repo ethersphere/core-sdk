@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Reference } from '../src/bytes/reference.js'
+import { calculateChunkAddress } from '../src/chunk/bmt.js'
 import { ChunkBuilder, ChunkEntry, ChunkTreeBuilder } from '../src/chunk/builder.js'
+import { SplitChunk } from '../src/chunk/chunk-splitter.js'
 import { makeErasureBatch, makeIntermediateChunkHandler } from '../src/erasure-coding/batch.js'
 import { getMaxShards } from '../src/erasure-coding/levels.js'
 import { MantarayNode } from '../src/mantaray/node.js'
@@ -63,14 +65,14 @@ describe('chunk addresses passed to consumers', () => {
     node.addFork('a.txt', new Uint8Array(32).fill(1))
     node.addFork('b/c.txt', new Uint8Array(32).fill(2))
 
-    const seen: Seen[] = []
-    await node.saveRecursively(async (chunk, key, address) => {
-      seen.push({ chunk, key, address })
+    const seen: SplitChunk[] = []
+    await node.saveRecursively(async chunk => {
+      seen.push(chunk)
     })
 
     expect(seen.length).toBeGreaterThan(0)
-    for (const s of seen) {
-      expect(s.address?.toHex()).toBe(expectedAddress(s))
+    for (const { address, data } of seen) {
+      expect(address.toHex()).toBe(calculateChunkAddress(data).toHex())
     }
   })
 })
