@@ -203,24 +203,35 @@ function getParityRows(dataShards: number, parityShards: number): number[][] {
   return rows
 }
 
-/**
- * Encodes `data` shards (all the same length) into `parityCount` parity
- * shards of that same length, using GF(2^8) Reed-Solomon. Data shards are
- * not modified. Compatible with klauspost/reedsolomon's default encoder -
- * the same scheme real Bee nodes use, so this interoperates with them.
- */
+function longestLength(shards: (Uint8Array | null)[]): number {
+  let length = 0
+  for (const shard of shards) {
+    if (shard && shard.length > length) length = shard.length
+  }
+  return length
+}
+
+function zeroPadded(shard: Uint8Array, length: number): Uint8Array {
+  if (shard.length === length) return shard
+  const padded = new Uint8Array(length)
+  padded.set(shard)
+  return padded
+}
+
+/** Same scheme as klauspost/reedsolomon (Bee); shorter data shards are zero-padded to the longest. */
 export function rsEncode(data: Uint8Array[], parityCount: number): Uint8Array[] {
   if (data.length === 0) throw new Error('rsEncode: expected at least one data shard')
   if (parityCount === 0) return []
   const dataCount = data.length
-  const shardSize = data[0]!.length
+  const shardSize = longestLength(data)
+  const shards = data.map(shard => zeroPadded(shard, shardSize))
   const rows = getParityRows(dataCount, parityCount)
   return rows.map(row => {
     const parity = new Uint8Array(shardSize)
     for (let j = 0; j < shardSize; j++) {
       let val = 0
       for (let k = 0; k < dataCount; k++) {
-        val ^= gfMul(row[k]!, data[k]![j]!)
+        val ^= gfMul(row[k]!, shards[k]![j]!)
       }
       parity[j] = val
     }
@@ -228,17 +239,7 @@ export function rsEncode(data: Uint8Array[], parityCount: number): Uint8Array[] 
   })
 }
 
-/**
- * Reconstructs missing DATA shards from a mix of available data and parity
- * shards using GF(2^8) Reed-Solomon (erasure decoding) — the inverse of
- * `rsEncode`. `shards` is index-aligned and `dataCount + parityCount` long:
- * data shards first, then parity shards. Present shards are equal-length
- * Uint8Arrays; missing shards are `null`. Returns the `dataCount` data shards
- * with any missing ones reconstructed (present ones are returned as-is).
- * Throws if fewer than `dataCount` shards are present (unrecoverable).
- * Compatible with klauspost/reedsolomon, so it decodes data produced by real
- * Bee nodes.
- */
+/** Rebuilds missing data shards at the longest present shard's length, zero-padding shorter ones. */
 export function rsDecode(shards: (Uint8Array | null)[], dataCount: number, parityCount: number): Uint8Array[] {
   const totalCount = dataCount + parityCount
   if (shards.length !== totalCount) {
@@ -257,13 +258,8 @@ export function rsDecode(shards: (Uint8Array | null)[], dataCount: number, parit
 
   // Gather the first `dataCount` present shards to form a solvable system.
   const presentRows: number[] = []
-  let shardSize = -1
   for (let i = 0; i < totalCount && presentRows.length < dataCount; i++) {
-    const shard = shards[i]
-    if (shard) {
-      presentRows.push(i)
-      if (shardSize < 0) shardSize = shard.length
-    }
+    if (shards[i]) presentRows.push(i)
   }
   if (presentRows.length < dataCount) {
     throw new Error(`rsDecode: only ${presentRows.length} of ${dataCount} required shards present`)
@@ -277,6 +273,8 @@ export function rsDecode(shards: (Uint8Array | null)[], dataCount: number, parit
     for (let c = 0; c < dataCount; c++) sub.set(r, c, matrix.get(presentRows[r]!, c))
   }
   const decodeMatrix = sub.invert()
+  const shardSize = longestLength(shards)
+  const presentShards = presentRows.map(row => zeroPadded(shards[row]!, shardSize))
 
   const result: Uint8Array[] = []
   for (let i = 0; i < dataCount; i++) {
@@ -289,7 +287,7 @@ export function rsDecode(shards: (Uint8Array | null)[], dataCount: number, parit
     for (let j = 0; j < shardSize; j++) {
       let val = 0
       for (let r = 0; r < dataCount; r++) {
-        val ^= gfMul(decodeMatrix.get(i, r), shards[presentRows[r]!]![j]!)
+        val ^= gfMul(decodeMatrix.get(i, r), presentShards[r]![j]!)
       }
       out[j] = val
     }

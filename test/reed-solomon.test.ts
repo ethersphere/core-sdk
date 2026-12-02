@@ -3,6 +3,12 @@ import { rsDecode, rsEncode } from '../src/erasure-coding/reed-solomon.js'
 
 // Build the full index-aligned shard array (data followed by parity), then null
 // out the shards at `missing` indices to simulate erasures.
+function zeroPad(shard: Uint8Array, length: number): Uint8Array {
+  const padded = new Uint8Array(length)
+  padded.set(shard)
+  return padded
+}
+
 function withErasures(data: Uint8Array[], parity: Uint8Array[], missing: number[]): (Uint8Array | null)[] {
   const shards: (Uint8Array | null)[] = [...data, ...parity]
   for (const i of missing) shards[i] = null
@@ -56,6 +62,18 @@ describe('rsEncode', () => {
     const [p0, p1] = rsEncode(data, 2)
     expect(p0).not.toEqual(p1)
   })
+
+  it.each([0, 1, 2])('zero-pads a short data shard at index %i to the longest shard', shortIndex => {
+    const full = [
+      Uint8Array.from({ length: 16 }, (_, i) => i + 1),
+      Uint8Array.from({ length: 16 }, (_, i) => i * 5),
+      Uint8Array.from({ length: 16 }, (_, i) => 255 - i),
+    ]
+    const withShort = full.map((shard, i) => (i === shortIndex ? shard.subarray(0, 5) : shard))
+    const padded = withShort.map(shard => zeroPad(shard, 16))
+
+    expect(rsEncode(withShort, 2)).toEqual(rsEncode(padded, 2))
+  })
 })
 
 describe('rsDecode', () => {
@@ -105,8 +123,31 @@ describe('rsDecode', () => {
     expect(() => rsDecode(withErasures(data, parity, [0, 1, 4]), data.length, parity.length)).toThrow()
   })
 
+  it.each([
+    { shortIndex: 0, missing: [1, 2] },
+    { shortIndex: 2, missing: [0, 1] },
+    { shortIndex: 3, missing: [0, 4] },
+  ])(
+    'rebuilds missing shards at full length when data shard $shortIndex is short and $missing are lost',
+    ({ shortIndex, missing }) => {
+      const padded = data.map((shard, i) => (i === shortIndex ? zeroPad(shard.subarray(0, 5), 16) : shard))
+      const parity = rsEncode(padded, 2)
+      const shards = withErasures(padded, parity, missing).map((shard, i) =>
+        i === shortIndex && shard ? shard.subarray(0, 5) : shard,
+      )
+
+      const recovered = rsDecode(shards, data.length, parity.length)
+
+      for (const i of missing.filter(i => i < data.length)) {
+        expect(recovered[i]).toEqual(padded[i])
+      }
+    },
+  )
+
   it('round-trips full-size (4096-byte) shards', () => {
-    const big = Array.from({ length: 5 }, (_, s) => Uint8Array.from({ length: 4096 }, (_, i) => (i * (s + 1) + s) & 0xff))
+    const big = Array.from({ length: 5 }, (_, s) =>
+      Uint8Array.from({ length: 4096 }, (_, i) => (i * (s + 1) + s) & 0xff),
+    )
     const parity = rsEncode(big, 4)
     const recovered = rsDecode(withErasures(big, parity, [0, 4]), big.length, parity.length)
     expect(recovered).toEqual(big)
