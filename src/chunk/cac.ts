@@ -70,8 +70,7 @@ export function makeChunkUnchecked(payload: Bytes, span: Span): Chunk {
     span,
     payload,
     address,
-    toSingleOwnerChunk: (identifier, privateKey) =>
-      makeSingleOwnerChunk(chunk, identifier, new PrivateKey(privateKey).toBigInt()),
+    toSingleOwnerChunk: (identifier, privateKey) => makeSingleOwnerChunk(chunk, identifier, privateKey),
   }
 
   return chunk

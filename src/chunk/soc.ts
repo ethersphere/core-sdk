@@ -2,6 +2,7 @@ import { Bytes, isBytes } from '../bytes/bytes.js'
 import { hexToUint8Array, numberToUint256, uint256ToNumber } from '../bytes/encoding.js'
 import { EthAddress } from '../bytes/eth-address.js'
 import { Identifier } from '../bytes/identifier.js'
+import { PrivateKey } from '../bytes/private-key.js'
 import { Reference } from '../bytes/reference.js'
 import { Signature } from '../bytes/signature.js'
 import { Span } from '../bytes/span.js'
@@ -99,9 +100,10 @@ export function makeSOCAddress(
 export function makeSingleOwnerChunk(
   chunk: Pick<Chunk, 'data' | 'span' | 'payload' | 'address'>,
   identifier: Identifier | Uint8Array | string,
-  privateKey: bigint,
+  signer: PrivateKey | Uint8Array | string | bigint,
 ): SingleOwnerChunk {
   const id = new Identifier(identifier)
+  const privateKey = typeof signer === 'bigint' ? signer : new PrivateKey(signer).toBigInt()
   const signature = signSoc(id.toUint8Array(), chunk.address.toUint8Array(), privateKey)
   const owner = new EthAddress(publicKeyToAddress(privateKeyToPublicKey(privateKey)))
   const address = makeSOCAddress(id, owner)

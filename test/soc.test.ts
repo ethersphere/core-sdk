@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { uint256ToNumber, uint8ArrayToHex } from '../src/bytes/encoding.js'
+import { numberToUint256, uint256ToNumber, uint8ArrayToHex } from '../src/bytes/encoding.js'
+import { PrivateKey } from '../src/bytes/private-key.js'
 import { makeContentAddressedChunk } from '../src/chunk/cac.js'
 import {
   makeEncryptedReplicas,
   makeReplicas,
+  makeReplicasOfEncryptedChunk,
   makeSingleOwnerChunk,
   makeSOCAddress,
   REPLICAS_OWNER,
@@ -74,6 +76,25 @@ describe('makeSingleOwnerChunk / unmarshalSingleOwnerChunk', () => {
     const wrongAddress = makeSOCAddress(new Uint8Array(32).fill(4), soc.owner)
     expect(() => unmarshalSingleOwnerChunk(soc.data, wrongAddress)).toThrow()
   })
+
+  it.each([
+    ['bytes', numberToUint256(TEST_PRIVATE_KEY, 'BE')],
+    ['hex', uint8ArrayToHex(numberToUint256(TEST_PRIVATE_KEY, 'BE'))],
+    ['a PrivateKey', new PrivateKey(numberToUint256(TEST_PRIVATE_KEY, 'BE'))],
+  ])('signs the same chunk with the private key given as %s as with a bigint', (_, privateKey) => {
+    const cac = makeContentAddressedChunk('hello')
+    const identifier = new Uint8Array(32).fill(9)
+
+    expect(makeSingleOwnerChunk(cac, identifier, privateKey).data).toEqual(
+      makeSingleOwnerChunk(cac, identifier, TEST_PRIVATE_KEY).data,
+    )
+  })
+
+  it('rejects a private key that is not 32 bytes', () => {
+    expect(() =>
+      makeSingleOwnerChunk(makeContentAddressedChunk('hello'), new Uint8Array(32), new Uint8Array(31)),
+    ).toThrow()
+  })
 })
 
 describe('makeReplicas', () => {
@@ -106,6 +127,23 @@ describe('makeReplicas', () => {
     }
     // every replica lands in a distinct neighbourhood, so addresses are unique
     expect(addresses.size).toBe(expectedCount)
+  })
+})
+
+describe('makeReplicasOfEncryptedChunk', () => {
+  it('returns an empty array for redundancy level 0 (NONE)', async () => {
+    const root = await ChunkSplitter.root(new Uint8Array(100).fill(1))
+    const { address, data } = root.encryptedHash(new Uint8Array(32).fill(5))
+
+    expect(makeReplicasOfEncryptedChunk(address, data, 0)).toEqual([])
+  })
+
+  it('matches makeEncryptedReplicas for the same encrypted root', async () => {
+    const root = await ChunkSplitter.root(new Uint8Array(100).fill(1))
+    const key = new Uint8Array(32).fill(5)
+    const { address, data } = root.encryptedHash(key)
+
+    expect(makeReplicasOfEncryptedChunk(address, data, 3)).toEqual(makeEncryptedReplicas(root, key, 3))
   })
 })
 

@@ -91,7 +91,7 @@ export function makeBpsChunk(
   const chunk = makeChunkUnchecked(data, Span.fromBigInt(BigInt(data.length)))
   const identifier = bpsIdentifier(kind, topic, challenge, value)
 
-  return makeSingleOwnerChunk(chunk, identifier, new PrivateKey(privateKey).toBigInt())
+  return makeSingleOwnerChunk(chunk, identifier, privateKey)
 }
 
 export function verifyBpsChunk(

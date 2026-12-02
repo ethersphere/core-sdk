@@ -85,6 +85,7 @@ const CHUNK_EXPORTS = [
   'unmarshalSingleOwnerChunk',
   'makeReplicas',
   'makeEncryptedReplicas',
+  'makeReplicasOfEncryptedChunk',
 ]
 
 const ERASURE_CODING_EXPORTS = [
