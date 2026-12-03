@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.0.0](https://github.com/ethersphere/core-sdk/compare/core-sdk-v1.0.0...core-sdk-v2.0.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* apply redundancy in MantarayNode#saveRecursively ([#54](https://github.com/ethersphere/core-sdk/issues/54))
+
+### Bug Fixes
+
+* apply redundancy in MantarayNode#saveRecursively ([#54](https://github.com/ethersphere/core-sdk/issues/54)) ([3f8ed55](https://github.com/ethersphere/core-sdk/commit/3f8ed55ef06f373b78d61e327ba86635246039fd))
+* minor adjustments ([#57](https://github.com/ethersphere/core-sdk/issues/57)) ([8fa4a42](https://github.com/ethersphere/core-sdk/commit/8fa4a4298849fbbba8e00588e1015ed8b1993827))
+* share modules across subpath builds ([#50](https://github.com/ethersphere/core-sdk/issues/50)) ([692140c](https://github.com/ethersphere/core-sdk/commit/692140c3b698930b0251b935aa65ae0e429c8e20))
+* zero-pad short shards in rsDecode and rsEncode ([#56](https://github.com/ethersphere/core-sdk/issues/56)) ([bfccf48](https://github.com/ethersphere/core-sdk/commit/bfccf48a301de2693021957a7a5a15504b394307))
+
+
+### Performance Improvements
+
+* improve bmt chunk hashing ([#52](https://github.com/ethersphere/core-sdk/issues/52)) ([ec46a02](https://github.com/ethersphere/core-sdk/commit/ec46a020e9fcfc3bd94a02158ece5b83cfc0da5e))
+* improve encrypted splitting ([#51](https://github.com/ethersphere/core-sdk/issues/51)) ([fe1633f](https://github.com/ethersphere/core-sdk/commit/fe1633f2dcdb82b0693d941982015614f87460fd))
+* improve stamp() performance ([#45](https://github.com/ethersphere/core-sdk/issues/45)) ([d7f3c56](https://github.com/ethersphere/core-sdk/commit/d7f3c56092ed1c5705f6a932b69aaa2855dfb81d))
+
 ## [1.0.0](https://github.com/ethersphere/core-sdk/compare/core-sdk-v0.3.0...core-sdk-v1.0.0) (2026-11-26)
 
 
