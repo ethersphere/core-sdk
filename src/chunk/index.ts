@@ -2,6 +2,7 @@ export { Uint8ArrayReader, Uint8ArrayWriter } from './byte-cursor.js'
 export {
   makeEncryptedReplicas,
   makeReplicas,
+  makeReplicasOfEncryptedChunk,
   makeSingleOwnerChunk,
   makeSOCAddress,
   REPLICAS_OWNER,

@@ -56,7 +56,7 @@ interface MantarayNodeOptions {
   encrypt?: boolean
 }
 
-interface MantarayNodeSaveOptions {
+export interface MantarayNodeSaveOptions {
   redundancyLevel?: number
 }
 
