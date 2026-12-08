@@ -30,3 +30,7 @@ bench('ChunkJoiner.collect 1MB payload', async () => {
 bench('ChunkJoiner.collect 1MB payload with verify', async () => {
   await ChunkJoiner.collect(root, fetch, { verify: true })
 })
+
+bench('ChunkJoiner.collect 64KB range of a 1MB payload', async () => {
+  await ChunkJoiner.collect(root, fetch, { range: { start: 512n * 1024n, end: 576n * 1024n } })
+})

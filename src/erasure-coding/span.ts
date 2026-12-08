@@ -27,43 +27,28 @@ export function decodeRedundancyLevel(span: bigint): { level: number; span: bigi
   return { level: topByte & 0x7f, span: span & CLEAR_TOP_BYTE_MASK }
 }
 
-/**
- * Brute-forces the data- and parity-shard count of an intermediate chunk's
- * children from its (already redundancy-level-decoded) span alone, without
- * inspecting the chunk's payload bytes.
- *
- * This works because a redundancy-enabled ChunkSplitter always fills each
- * level to exactly getMaxShards(level, encrypted) data children (except
- * possibly the last, which may be a smaller remainder) before adding parity
- * refs - so the tree shape at any node is fully determined by its span and
- * level. Matches Bee's file.ReferenceCount. Assumes span > 4096 (i.e. this
- * chunk actually has children, not just a leaf payload).
- */
+// Matches Bee's file.ReferenceCount; the tree shape follows from span and level alone.
 export function referenceCount(
   span: bigint,
   level: number,
   encrypted: boolean,
 ): { dataShardCount: number; parityShardCount: number } {
-  const maxShards = BigInt(getMaxShards(level, encrypted))
-
-  let branchSize = 4096n
-  let branchLevel = 1
-  while (branchSize < span) {
-    branchSize *= maxShards
-    branchLevel++
-  }
-
-  let referenceSize = 4096n
-  for (let i = 1; i < branchLevel - 1; i++) {
-    referenceSize *= maxShards
-  }
-
-  let dataShardCount = 1
-  let spanOffset = referenceSize
-  while (spanOffset < span) {
-    spanOffset += referenceSize
-    dataShardCount++
-  }
+  const dataShardCount = Math.max(1, Number(ceilDiv(span, childSpanSize(span, level, encrypted))))
 
   return { dataShardCount, parityShardCount: getParities(level, dataShardCount, encrypted) }
+}
+
+export function childSpanSize(span: bigint, level: number, encrypted: boolean): bigint {
+  const maxShards = BigInt(getMaxShards(level, encrypted))
+
+  let childSize = 4096n
+  while (childSize * maxShards < span) {
+    childSize *= maxShards
+  }
+
+  return childSize
+}
+
+function ceilDiv(dividend: bigint, divisor: bigint): bigint {
+  return (dividend + divisor - 1n) / divisor
 }

@@ -11,5 +11,9 @@
   "ChunkJoiner.collect 1MB payload with verify": {
     "mean": 49.1097538181818,
     "hz": 20.362553713917663
+  },
+  "ChunkJoiner.collect 64KB range of a 1MB payload": {
+    "mean": 0.040755417719455386,
+    "hz": 24536.61515344083
   }
 }
