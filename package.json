@@ -114,6 +114,16 @@
         "default": "./dist/bps/index.cjs"
       }
     },
+    "./act": {
+      "import": {
+        "types": "./dist/act/index.d.ts",
+        "default": "./dist/act/index.js"
+      },
+      "require": {
+        "types": "./dist/act/index.d.cts",
+        "default": "./dist/act/index.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
