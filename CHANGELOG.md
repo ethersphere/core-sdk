@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0](https://github.com/ethersphere/core-sdk/compare/core-sdk-v2.0.0...core-sdk-v2.1.0) (2026-12-14)
+
+
+### Features
+
+* add ActReference class ([#62](https://github.com/ethersphere/core-sdk/issues/62)) ([d6b24e8](https://github.com/ethersphere/core-sdk/commit/d6b24e8de87aa2d7aec9fe8b5f1fa55d8e36bde6))
+* byte-range joining and getSize in ChunkJoiner ([#59](https://github.com/ethersphere/core-sdk/issues/59)) ([8cd2d06](https://github.com/ethersphere/core-sdk/commit/8cd2d06da2d3c4ce557721c014acc15e6a1dc310))
+
 ## [2.0.0](https://github.com/ethersphere/core-sdk/compare/core-sdk-v1.0.0...core-sdk-v2.0.0) (2026-12-03)
 
 
