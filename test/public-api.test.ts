@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import * as actModule from '../src/act/index.js'
 import * as bpsModule from '../src/bps/index.js'
 import * as bytesModule from '../src/bytes/index.js'
 import * as chunkModule from '../src/chunk/index.js'
@@ -130,6 +131,8 @@ const BPS_EXPORTS = [
   'verifyBpsChunk',
 ]
 
+const ACT_EXPORTS = ['ActReference']
+
 // Exports that are data, not callables (e.g. a fixed address constant) -
 // exempted from the "every export is a function" check below.
 const NON_FUNCTION_EXPORTS = new Set([
@@ -186,10 +189,15 @@ describe('public API contract', () => {
     assertExactExports(bpsModule, BPS_EXPORTS, 'bps')
   })
 
+  it('swarm-core-lib/act exports exactly the expected classes', () => {
+    assertExactExports(actModule, ACT_EXPORTS, 'act')
+  })
+
   it('swarm-core-lib (root) re-exports the union of every implemented subpath', () => {
     assertExactExports(
       rootModule,
       [
+        ...ACT_EXPORTS,
         ...BPS_EXPORTS,
         ...BYTES_EXPORTS,
         ...CHUNK_EXPORTS,
