@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { getMaxShards, getParities } from '../src/erasure-coding/levels.js'
-import { decodeRedundancyLevel, encodeRedundancyLevel, referenceCount } from '../src/erasure-coding/span.js'
+import {
+  childSpanSize,
+  decodeRedundancyLevel,
+  encodeRedundancyLevel,
+  referenceCount,
+} from '../src/erasure-coding/span.js'
 
 describe('encodeRedundancyLevel / decodeRedundancyLevel', () => {
   it('round-trips every real redundancy level while preserving the span value', () => {
@@ -63,5 +68,23 @@ describe('referenceCount', () => {
     const small = referenceCount(4096n * 3n, 1, false).dataShardCount
     const large = referenceCount(4096n * 30n, 1, false).dataShardCount
     expect(large).toBeGreaterThan(small)
+  })
+})
+
+describe('childSpanSize', () => {
+  it('is one leaf while every child fits in a single level', () => {
+    expect(childSpanSize(4097n, 0, false)).toBe(4096n)
+    expect(childSpanSize(4096n * 128n, 0, false)).toBe(4096n)
+  })
+
+  it('grows by the branching factor once a level overflows', () => {
+    expect(childSpanSize(4096n * 128n + 1n, 0, false)).toBe(4096n * 128n)
+    expect(childSpanSize(4096n * 64n + 1n, 0, true)).toBe(4096n * 64n)
+  })
+
+  it('uses the reduced branching factor of a redundancy level', () => {
+    const maxShards = BigInt(getMaxShards(2, false))
+    expect(childSpanSize(4096n * maxShards, 2, false)).toBe(4096n)
+    expect(childSpanSize(4096n * maxShards + 1n, 2, false)).toBe(4096n * maxShards)
   })
 })

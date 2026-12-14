@@ -1,14 +1,33 @@
 import { uint64ToNumber } from '../bytes/encoding.js'
-import { decryptChunk } from '../encryption/stream-cipher.js'
-import { decodeRedundancyLevel, referenceCount } from '../erasure-coding/span.js'
+import { decryptChunk, encryptSpan } from '../encryption/stream-cipher.js'
+import { childSpanSize, decodeRedundancyLevel } from '../erasure-coding/span.js'
 import { Bytes } from '../bytes/bytes.js'
 import { Reference } from '../bytes/reference.js'
 import { verifyFetchedChunk } from './verify.js'
 
 const ENCRYPTED_REFERENCE_LENGTH = Reference.LENGTH * 2
+const MAX_LEAF_SPAN = 4096n
+
+export interface ByteRange {
+  start: bigint
+  end?: bigint
+}
 
 export interface ChunkJoinerOptions {
   verify?: boolean
+  range?: ByteRange
+}
+
+interface JoinTarget {
+  address: Uint8Array
+  key?: Uint8Array
+  fetch: (address: Uint8Array) => Promise<Uint8Array>
+}
+
+interface LoadedChunk {
+  span: bigint
+  level: number
+  data: Uint8Array
 }
 
 /**
@@ -56,42 +75,9 @@ export class ChunkJoiner {
     fetch: ((address: Reference) => Promise<Uint8Array>) | ((address: Uint8Array) => Promise<Uint8Array>),
     options: ChunkJoinerOptions = {},
   ): Promise<Uint8Array> {
-    if (address instanceof Uint8Array) {
-      return ChunkJoiner.collectPlain(address, fetch as (address: Uint8Array) => Promise<Uint8Array>, options)
-    }
+    const target = resolveTarget(address, fetch)
 
-    const reference = new Reference(address).toUint8Array()
-    const fetchByReference = (chunkAddress: Uint8Array) =>
-      (fetch as (address: Reference) => Promise<Uint8Array>)(new Reference(chunkAddress))
-
-    if (reference.length === ENCRYPTED_REFERENCE_LENGTH) {
-      return ChunkJoiner.collectEncrypted(
-        reference.subarray(0, Reference.LENGTH),
-        reference.subarray(Reference.LENGTH),
-        fetchByReference,
-        options,
-      )
-    }
-
-    return ChunkJoiner.collectPlain(reference, fetchByReference, options)
-  }
-
-  private static async collectPlain(
-    address: Uint8Array,
-    fetch: (address: Uint8Array) => Promise<Uint8Array>,
-    options: ChunkJoinerOptions,
-  ): Promise<Uint8Array> {
-    const parts: Uint8Array[] = []
-    await new ChunkJoiner(
-      fetch,
-      async data => {
-        parts.push(data)
-      },
-      false,
-      options.verify,
-    ).join(address)
-
-    return Bytes.concat(...parts)
+    return collectParts(target.address, target.key, target.fetch, options)
   }
 
   /**
@@ -104,29 +90,80 @@ export class ChunkJoiner {
     fetch: (address: Uint8Array) => Promise<Uint8Array>,
     options: ChunkJoinerOptions = {},
   ): Promise<Uint8Array> {
-    const parts: Uint8Array[] = []
-    await new ChunkJoiner(
-      fetch,
-      async data => {
-        parts.push(data)
-      },
-      true,
-      options.verify,
-    ).join(address, key)
-
-    return Bytes.concat(...parts)
+    return collectParts(address, key, fetch, options)
   }
 
-  /**
-   * Fetches the chunk at `address` and recursively descends into its
-   * children (skipping any parity references), emitting leaf payloads to
-   * `onData` in order as they're reached.
-   */
+  static getSize(
+    reference: Reference | string,
+    fetch: (address: Reference) => Promise<Uint8Array>,
+    options?: ChunkJoinerOptions,
+  ): Promise<bigint>
+  static getSize(
+    address: Uint8Array,
+    fetch: (address: Uint8Array) => Promise<Uint8Array>,
+    options?: ChunkJoinerOptions,
+  ): Promise<bigint>
+  static async getSize(
+    address: Reference | string | Uint8Array,
+    fetch: ((address: Reference) => Promise<Uint8Array>) | ((address: Uint8Array) => Promise<Uint8Array>),
+    options: ChunkJoinerOptions = {},
+  ): Promise<bigint> {
+    const target = resolveTarget(address, fetch)
+    const joiner = new ChunkJoiner(target.fetch, async () => {}, target.key !== undefined, options.verify)
+
+    return joiner.getSize(target.address, target.key)
+  }
+
+  async getSize(address: Uint8Array, key?: Uint8Array): Promise<bigint> {
+    const raw = await this.fetchChunk(address)
+    const rawSpan = this.encrypted && key ? encryptSpan(key, raw.subarray(0, 8)) : raw.subarray(0, 8)
+
+    return decodeRedundancyLevel(uint64ToNumber(rawSpan, 'LE')).span
+  }
+
   async join(address: Uint8Array, key?: Uint8Array): Promise<void> {
-    const fetched = await this.fetch(address)
-    const raw = this.verify ? verifyFetchedChunk(address, fetched) : fetched
+    const root = await this.load(address, key)
+    await this.emitRange(root, 0n, root.span)
+  }
+
+  async joinRange(address: Uint8Array, range: ByteRange, key?: Uint8Array): Promise<void> {
+    const root = await this.load(address, key)
+    const { start, end } = clampRange(range, root.span)
+
+    if (start < end) {
+      await this.emitRange(root, start, end)
+    }
+  }
+
+  private async emitRange(node: LoadedChunk, start: bigint, end: bigint): Promise<void> {
+    if (node.span <= MAX_LEAF_SPAN) {
+      await this.onData(node.data.subarray(Number(start), Number(end)))
+
+      return
+    }
+
+    const childSize = childSpanSize(node.span, node.level, this.encrypted)
+    const firstChild = Number(start / childSize)
+    const lastChild = Number((end - 1n) / childSize)
+
+    for (let i = firstChild; i <= lastChild; i++) {
+      const ref = node.data.subarray(i * this.refSize, (i + 1) * this.refSize)
+      const child = await this.load(ref.subarray(0, 32), this.encrypted ? ref.subarray(32, 64) : undefined)
+      const childStart = BigInt(i) * childSize
+      const childEnd = end - childStart
+      await this.emitRange(
+        child,
+        start > childStart ? start - childStart : 0n,
+        childEnd < child.span ? childEnd : child.span,
+      )
+    }
+  }
+
+  private async load(address: Uint8Array, key?: Uint8Array): Promise<LoadedChunk> {
+    const raw = await this.fetchChunk(address)
     let rawSpan: bigint
     let data: Uint8Array
+
     if (this.encrypted && key) {
       ;({ span: rawSpan, data } = decryptChunk(raw, key))
     } else {
@@ -134,19 +171,72 @@ export class ChunkJoiner {
       data = raw.subarray(8, 4104)
     }
 
-    const { level, span } = decodeRedundancyLevel(rawSpan)
+    return { ...decodeRedundancyLevel(rawSpan), data }
+  }
 
-    if (span <= 4096n) {
-      await this.onData(data.subarray(0, Number(span)))
-      return
-    }
+  private async fetchChunk(address: Uint8Array): Promise<Uint8Array> {
+    const fetched = await this.fetch(address)
 
-    const { dataShardCount } = referenceCount(span, level, this.encrypted)
+    return this.verify ? verifyFetchedChunk(address, fetched) : fetched
+  }
+}
 
-    for (let i = 0; i < dataShardCount; i++) {
-      const ref = data.subarray(i * this.refSize, (i + 1) * this.refSize)
-      const childAddress = ref.subarray(0, 32)
-      await this.join(childAddress, this.encrypted ? ref.subarray(32, 64) : undefined)
+function resolveTarget(
+  address: Reference | string | Uint8Array,
+  fetch: ((address: Reference) => Promise<Uint8Array>) | ((address: Uint8Array) => Promise<Uint8Array>),
+): JoinTarget {
+  if (address instanceof Uint8Array) {
+    return { address, fetch: fetch as (address: Uint8Array) => Promise<Uint8Array> }
+  }
+
+  const reference = new Reference(address).toUint8Array()
+  const fetchByReference = (chunkAddress: Uint8Array) =>
+    (fetch as (address: Reference) => Promise<Uint8Array>)(new Reference(chunkAddress))
+
+  if (reference.length === ENCRYPTED_REFERENCE_LENGTH) {
+    return {
+      address: reference.subarray(0, Reference.LENGTH),
+      key: reference.subarray(Reference.LENGTH),
+      fetch: fetchByReference,
     }
   }
+
+  return { address: reference, fetch: fetchByReference }
+}
+
+async function collectParts(
+  address: Uint8Array,
+  key: Uint8Array | undefined,
+  fetch: (address: Uint8Array) => Promise<Uint8Array>,
+  options: ChunkJoinerOptions,
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = []
+  const joiner = new ChunkJoiner(
+    fetch,
+    async data => {
+      parts.push(data)
+    },
+    key !== undefined,
+    options.verify,
+  )
+
+  if (options.range) {
+    await joiner.joinRange(address, options.range, key)
+  } else {
+    await joiner.join(address, key)
+  }
+
+  return Bytes.concat(...parts)
+}
+
+function clampRange({ start, end }: ByteRange, size: bigint): { start: bigint; end: bigint } {
+  if (start < 0n || start > size) {
+    throw new RangeError(`Range start out of bounds: ${start} (size ${size})`)
+  }
+
+  if (end !== undefined && end < start) {
+    throw new RangeError(`Range end before start: ${end} < ${start}`)
+  }
+
+  return { start, end: end === undefined || end > size ? size : end }
 }
