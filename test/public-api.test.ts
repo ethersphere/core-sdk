@@ -87,6 +87,12 @@ const CHUNK_EXPORTS = [
   'makeReplicas',
   'makeEncryptedReplicas',
   'makeReplicasOfEncryptedChunk',
+  'WALL_PROXIMITY',
+  'wallAnchor',
+  'makeWallEntryIdentifier',
+  'findWallSpan',
+  'makeWallEntry',
+  'unmarshalWallEntry',
 ]
 
 const ERASURE_CODING_EXPORTS = [
@@ -139,6 +145,7 @@ const NON_FUNCTION_EXPORTS = new Set([
   'REPLICAS_OWNER',
   'MAX_PAYLOAD_SIZE',
   'MIN_PAYLOAD_SIZE',
+  'WALL_PROXIMITY',
   'BPS_CHALLENGE_LENGTH',
   'BPS_MAX_ROSTER_SIZE',
   'BpsKind',
