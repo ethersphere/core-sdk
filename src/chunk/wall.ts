@@ -1,36 +1,32 @@
 import { Bytes } from '../bytes/bytes.js'
+import { equals } from '../bytes/encoding.js'
 import { EthAddress } from '../bytes/eth-address.js'
 import { FeedIndex } from '../bytes/feed-index.js'
 import { Identifier } from '../bytes/identifier.js'
 import { PrivateKey } from '../bytes/private-key.js'
 import { Reference } from '../bytes/reference.js'
+import { Signature } from '../bytes/signature.js'
 import { Span } from '../bytes/span.js'
 import { Topic } from '../bytes/topic.js'
 import { keccak256 } from '../crypto/keccak.js'
 import { calculateChunkAddress } from './bmt.js'
 import { makeChunkUnchecked } from './cac.js'
-import { makeSingleOwnerChunk, makeSOCAddress, recoverSocOwner, unmarshalSingleOwnerChunk } from './soc.js'
+import { makeSingleOwnerChunk, makeSOCAddress, recoverSocOwner, REPLICAS_OWNER } from './soc.js'
 import type { SingleOwnerChunk } from './soc.js'
 
 /** Proximity order a wall entry's address must share with the wall's anchor (SWIP-66 `PO_MIN`). */
 export const WALL_PROXIMITY = 16
 
 const MAX_UINT64 = (1n << 64n) - 1n
-const SIGNATURE_LENGTH = 65
-const SPAN_OFFSET = Identifier.LENGTH + SIGNATURE_LENGTH
+const SPAN_OFFSET = Identifier.LENGTH + Signature.LENGTH
 const WALL_ENTRY_LENGTH = SPAN_OFFSET + Span.LENGTH
 
-/**
- * The anchor of the graffiti wall named by `topic`: `keccak256(topic)`. Entries on the wall
- * have addresses within {@link WALL_PROXIMITY} of it.
- */
+/** The anchor of the wall named by `topic`: `keccak256(topic)`. */
 export function wallAnchor(topic: Topic | Uint8Array | string): Reference {
   return new Reference(keccak256(new Topic(topic).toUint8Array()))
 }
 
-/**
- * The identifier of a span-index wall entry: the feed identifier of `topic` at index `span`.
- */
+/** The identifier of a span-index wall entry: the feed identifier of `topic` at index `span`. */
 export function makeWallEntryIdentifier(topic: Topic | Uint8Array | string, span: bigint): Identifier {
   assertUint64(span)
 
@@ -39,10 +35,7 @@ export function makeWallEntryIdentifier(topic: Topic | Uint8Array | string, span
   )
 }
 
-/**
- * The lowest span from `start` at which `owner`'s entry lands on the wall, so an entry's address
- * follows from the topic and the owner alone.
- */
+/** The lowest span from `start` at which `owner`'s entry lands on the wall. */
 export function findWallSpan(
   topic: Topic | Uint8Array | string,
   owner: EthAddress | Uint8Array | string,
@@ -62,11 +55,7 @@ export function findWallSpan(
   throw new RangeError(`No wall span found from ${start}`)
 }
 
-/**
- * Builds a span-index wall entry (SWIP-66 mode 3): a single-owner chunk on the wall's identifier,
- * with the mined span in the span field and an empty payload. `span` defaults to
- * {@link findWallSpan} for the signer's address.
- */
+/** Builds a span-index wall entry (SWIP-66 mode 3), mining the lowest landing span unless `span` is given. */
 export function makeWallEntry(
   topic: Topic | Uint8Array | string,
   signer: PrivateKey | Uint8Array | string,
@@ -74,7 +63,9 @@ export function makeWallEntry(
 ): SingleOwnerChunk {
   const wallTopic = new Topic(topic)
   const privateKey = new PrivateKey(signer)
-  const entrySpan = span ?? findWallSpan(wallTopic, privateKey.publicKey().address())
+  const owner = privateKey.publicKey().address()
+  assertNotReplicasOwner(owner.toUint8Array())
+  const entrySpan = span ?? findWallSpan(wallTopic, owner)
   const emptyChunk = makeChunkUnchecked(new Bytes(new Uint8Array(0)), Span.fromBigInt(entrySpan))
   const entry = makeSingleOwnerChunk(emptyChunk, makeWallEntryIdentifier(wallTopic, entrySpan), privateKey)
 
@@ -85,10 +76,7 @@ export function makeWallEntry(
   return entry
 }
 
-/**
- * Parses and validates a span-index wall entry for `topic`: an empty payload, the identifier
- * rebuilt from the span field, and an address on the wall. Throws if any check fails.
- */
+/** Parses a span-index wall entry for `topic`, throwing unless it is valid and on the wall (SWIP-66 conformance 1-2). */
 export function unmarshalWallEntry(topic: Topic | Uint8Array | string, data: Bytes | Uint8Array): SingleOwnerChunk {
   const bytes = new Bytes(data).toUint8Array()
 
@@ -97,25 +85,35 @@ export function unmarshalWallEntry(topic: Topic | Uint8Array | string, data: Byt
   }
 
   const wallTopic = new Topic(topic)
-  const span = Span.fromSlice(bytes, SPAN_OFFSET).toBigInt()
-  const identifier = makeWallEntryIdentifier(wallTopic, span)
+  const span = Span.fromSlice(bytes, SPAN_OFFSET)
+  const identifier = makeWallEntryIdentifier(wallTopic, span.toBigInt())
 
   if (!identifier.equals(bytes.slice(0, Identifier.LENGTH))) {
-    throw new Error(`Wall entry identifier does not match topic ${wallTopic.toHex()} at span ${span}`)
+    throw new Error(`Wall entry identifier does not match topic ${wallTopic.toHex()} at span ${span.toBigInt()}`)
   }
 
+  const signature = bytes.slice(Identifier.LENGTH, SPAN_OFFSET)
   const owner = recoverSocOwner(
     identifier.toUint8Array(),
-    calculateChunkAddress(bytes.slice(SPAN_OFFSET)).toUint8Array(),
-    bytes.slice(Identifier.LENGTH, SPAN_OFFSET),
+    calculateChunkAddress(span.toUint8Array()).toUint8Array(),
+    signature,
   )
-  const entry = unmarshalSingleOwnerChunk(bytes, makeSOCAddress(identifier, owner))
+  assertNotReplicasOwner(owner)
+  const address = makeSOCAddress(identifier, owner)
 
-  if (!landsOnWall(entry.address, wallAnchor(wallTopic))) {
-    throw new Error(`Wall entry ${entry.address.toHex()} is not on the wall of topic ${wallTopic.toHex()}`)
+  if (!landsOnWall(address, wallAnchor(wallTopic))) {
+    throw new Error(`Wall entry ${address.toHex()} is not on the wall of topic ${wallTopic.toHex()}`)
   }
 
-  return entry
+  return {
+    data: bytes,
+    identifier,
+    signature: new Signature(signature),
+    span,
+    payload: new Bytes(new Uint8Array(0)),
+    address,
+    owner: new EthAddress(owner),
+  }
 }
 
 function landsOnWall(address: Reference, anchor: Reference): boolean {
@@ -132,6 +130,13 @@ function proximity(one: Uint8Array, other: Uint8Array): number {
   }
 
   return one.length * 8
+}
+
+// Bee refuses this key's chunks unless they are dispersed replicas, which a wall entry never is.
+function assertNotReplicasOwner(owner: Uint8Array): void {
+  if (equals(owner, REPLICAS_OWNER)) {
+    throw new Error('Wall entry owner must not be the replicas owner')
+  }
 }
 
 function assertUint64(value: bigint): void {

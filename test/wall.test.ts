@@ -19,6 +19,11 @@ const TOPIC = Topic.fromString('swip-66 mode-3 test wall')
 const ANCHOR = 'b57927ef46b0b35ff49f7e404d8f31eb8ea36749172dca3e7f414fa6803b6c88'
 const TEST_KEY = new PrivateKey(numberToUint256(1n, 'BE'))
 const TEST_KEY_SPAN = 3246n
+const TEST_KEY_NEXT_SPAN = 49029n
+const TEST_KEY_ONE_BIT_SHORT_SPAN = 16320n
+const TEST_KEY_TOP_BIT_SPAN = 9223372036854839976n
+const REPLICAS_KEY = new PrivateKey(numberToUint256(1n << 248n, 'BE'))
+const REPLICAS_KEY_SPAN = 403n
 
 // Stored on mainnet through Bee 2.8.3, which accepted it as a valid SOC.
 const MAINNET_ENTRY = {
@@ -26,10 +31,11 @@ const MAINNET_ENTRY = {
   span: 40929n,
   identifier: '370f32d6266f177932c44d4bdd3524c699994d9575f42f6db631f973d05de059',
   address: 'b5798d305a25a57f92daa43ff594b6ab5b60a9754839feec0cb10dd8097392bb',
-  data:
+  data: new Bytes(
     '370f32d6266f177932c44d4bdd3524c699994d9575f42f6db631f973d05de059' +
-    'f1b4ee571afe9a8500368b55a840b475ad54771bdb0aaa1d653ba0869ec7ca1337da98480751c787b56a770bd21644414fff16ec770d202d360ed9a4b6d851d41b' +
-    'e19f000000000000',
+      'f1b4ee571afe9a8500368b55a840b475ad54771bdb0aaa1d653ba0869ec7ca1337da98480751c787b56a770bd21644414fff16ec770d202d360ed9a4b6d851d41b' +
+      'e19f000000000000',
+  ),
 }
 
 // Built by makeWallEntry(TOPIC, TEST_KEY) and stored on mainnet through Bee 2.8.3.
@@ -40,10 +46,11 @@ const TEST_KEY_ENTRY =
 const TEST_KEY_ENTRY_ADDRESS = 'b57989e6c762755ee2705c4ba9f88140e21d7323cd30a49841552f2cf960be35'
 
 // Also stored on mainnet, with the span field's own (little-endian) bytes hashed into the identifier.
-const SPAN_BYTES_IDENTIFIER_ENTRY =
+const SPAN_BYTES_IDENTIFIER_ENTRY = new Bytes(
   'e65c18b897ebb2f2bdc4d579c896b23526b4d7e07641f724156107019e8dbe09' +
-  '006c4b3dba26b7b7342b0771359b0539aee7d9243998712fca0fb1cb1c9d0fc74c751c1508d31dbf0e2764fce5642e549bad64c3e6beee2308c53fc1e7101fdc1c' +
-  '72ab000000000000'
+    '006c4b3dba26b7b7342b0771359b0539aee7d9243998712fca0fb1cb1c9d0fc74c751c1508d31dbf0e2764fce5642e549bad64c3e6beee2308c53fc1e7101fdc1c' +
+    '72ab000000000000',
+)
 
 function proximityToAnchor(address: Uint8Array): number {
   const anchor = new Bytes(ANCHOR).toUint8Array()
@@ -56,27 +63,19 @@ function proximityToAnchor(address: Uint8Array): number {
   return bits
 }
 
-function firstSpanOneBitShort(): bigint {
-  const owner = TEST_KEY.publicKey().address()
-
-  for (let span = 0n; ; span++) {
-    const address = makeSOCAddress(makeWallEntryIdentifier(TOPIC, span), owner).toUint8Array()
-
-    if (proximityToAnchor(address) === WALL_PROXIMITY - 1) {
-      return span
-    }
-  }
-}
-
-function signedEntry(span: bigint, payload: Uint8Array): Uint8Array {
+function signedEntry(span: bigint, payload: Uint8Array, key = TEST_KEY): Uint8Array {
   const chunk = makeChunkUnchecked(new Bytes(payload), Span.fromBigInt(span))
 
-  return makeSingleOwnerChunk(chunk, makeWallEntryIdentifier(TOPIC, span), TEST_KEY).data
+  return makeSingleOwnerChunk(chunk, makeWallEntryIdentifier(TOPIC, span), key).data
 }
 
 describe('wallAnchor', () => {
   it('is keccak256 of the topic', () => {
     expect(wallAnchor(TOPIC).toHex()).toBe(ANCHOR)
+  })
+
+  it('rejects a topic that is not 32 bytes', () => {
+    expect(() => wallAnchor(new Uint8Array(31))).toThrow()
   })
 })
 
@@ -103,15 +102,20 @@ describe('findWallSpan', () => {
     expect(findWallSpan(TOPIC, TEST_KEY.publicKey().address(), TEST_KEY_SPAN)).toBe(TEST_KEY_SPAN)
   })
 
-  it('searches upward from the start', () => {
-    const span = findWallSpan(TOPIC, TEST_KEY.publicKey().address(), TEST_KEY_SPAN + 1n)
-
-    expect(span).toBeGreaterThan(TEST_KEY_SPAN)
-    expect(() => makeWallEntry(TOPIC, TEST_KEY, span)).not.toThrow()
+  it('searches upward from the start to the next landing span', () => {
+    expect(findWallSpan(TOPIC, TEST_KEY.publicKey().address(), TEST_KEY_SPAN + 1n)).toBe(TEST_KEY_NEXT_SPAN)
   }, 30_000)
+
+  it('throws when no span lands between the start and the 64-bit maximum', () => {
+    expect(() => findWallSpan(TOPIC, TEST_KEY.publicKey().address(), (1n << 64n) - 1n)).toThrow('No wall span found')
+  })
 
   it('rejects a negative start', () => {
     expect(() => findWallSpan(TOPIC, TEST_KEY.publicKey().address(), -1n)).toThrow(RangeError)
+  })
+
+  it('rejects a start above 64 bits', () => {
+    expect(() => findWallSpan(TOPIC, TEST_KEY.publicKey().address(), 1n << 64n)).toThrow(RangeError)
   })
 })
 
@@ -124,7 +128,7 @@ describe('makeWallEntry', () => {
     expect(entry.span.toBigInt()).toBe(TEST_KEY_SPAN)
     expect(entry.identifier.toHex()).toBe(makeWallEntryIdentifier(TOPIC, TEST_KEY_SPAN).toHex())
     expect(entry.owner.toHex()).toBe(TEST_KEY.publicKey().address().toHex())
-    expect(entry.address.toHex().slice(0, WALL_PROXIMITY / 4)).toBe(ANCHOR.slice(0, WALL_PROXIMITY / 4))
+    expect(proximityToAnchor(entry.address.toUint8Array())).toBeGreaterThanOrEqual(WALL_PROXIMITY)
   })
 
   it('builds exactly the entry Bee stored on mainnet for the test key', () => {
@@ -134,13 +138,24 @@ describe('makeWallEntry', () => {
     expect(entry.address.toHex()).toBe(TEST_KEY_ENTRY_ADDRESS)
   })
 
-  it('round-trips through unmarshalWallEntry', () => {
+  it('round-trips every field through unmarshalWallEntry', () => {
     const entry = makeWallEntry(TOPIC, TEST_KEY)
     const parsed = unmarshalWallEntry(TOPIC, entry.data)
 
+    expect(new Bytes(parsed.data).toHex()).toBe(new Bytes(entry.data).toHex())
+    expect(parsed.identifier.toHex()).toBe(entry.identifier.toHex())
+    expect(parsed.signature.toHex()).toBe(entry.signature.toHex())
+    expect(parsed.span.toHex()).toBe(entry.span.toHex())
+    expect(parsed.payload.length).toBe(0)
     expect(parsed.address.toHex()).toBe(entry.address.toHex())
     expect(parsed.owner.toHex()).toBe(entry.owner.toHex())
-    expect(parsed.span.toBigInt()).toBe(TEST_KEY_SPAN)
+  })
+
+  it('round-trips a span with the top bit set', () => {
+    const entry = makeWallEntry(TOPIC, TEST_KEY, TEST_KEY_TOP_BIT_SPAN)
+
+    expect(entry.span.toHex()).toBe('a8fa000000000080')
+    expect(unmarshalWallEntry(TOPIC, entry.data).span.toBigInt()).toBe(TEST_KEY_TOP_BIT_SPAN)
   })
 
   it('is deterministic for the same key and topic', () => {
@@ -160,8 +175,16 @@ describe('makeWallEntry', () => {
   })
 
   it('rejects a span whose address is one bit short of the wall', () => {
-    expect(() => makeWallEntry(TOPIC, TEST_KEY, firstSpanOneBitShort())).toThrow('does not land on the wall')
-  }, 30_000)
+    const owner = TEST_KEY.publicKey().address()
+    const address = makeSOCAddress(makeWallEntryIdentifier(TOPIC, TEST_KEY_ONE_BIT_SHORT_SPAN), owner)
+
+    expect(proximityToAnchor(address.toUint8Array())).toBe(WALL_PROXIMITY - 1)
+    expect(() => makeWallEntry(TOPIC, TEST_KEY, TEST_KEY_ONE_BIT_SHORT_SPAN)).toThrow('does not land on the wall')
+  })
+
+  it('rejects the replicas owner key', () => {
+    expect(() => makeWallEntry(TOPIC, REPLICAS_KEY, REPLICAS_KEY_SPAN)).toThrow('replicas owner')
+  })
 })
 
 describe('unmarshalWallEntry', () => {
@@ -189,9 +212,7 @@ describe('unmarshalWallEntry', () => {
   })
 
   it('rejects a truncated entry', () => {
-    expect(() => unmarshalWallEntry(TOPIC, new Bytes(MAINNET_ENTRY.data).toUint8Array().slice(0, 104))).toThrow(
-      'empty payload',
-    )
+    expect(() => unmarshalWallEntry(TOPIC, MAINNET_ENTRY.data.toUint8Array().slice(0, 104))).toThrow('empty payload')
   })
 
   it('rejects a valid single-owner chunk on the wall identifier that is off the wall', () => {
@@ -199,15 +220,21 @@ describe('unmarshalWallEntry', () => {
   })
 
   it('rejects a signed entry one bit short of the wall', () => {
-    expect(() => unmarshalWallEntry(TOPIC, signedEntry(firstSpanOneBitShort(), new Uint8Array(0)))).toThrow(
+    expect(() => unmarshalWallEntry(TOPIC, signedEntry(TEST_KEY_ONE_BIT_SHORT_SPAN, new Uint8Array(0)))).toThrow(
       'is not on the wall',
     )
-  }, 30_000)
+  })
 
-  it('rejects an entry with a tampered signature', () => {
-    const tampered = new Bytes(MAINNET_ENTRY.data).toUint8Array()
-    tampered[40] = tampered[40]! ^ 0xff
+  it('rejects an entry signed with the replicas owner key', () => {
+    expect(() => unmarshalWallEntry(TOPIC, signedEntry(REPLICAS_KEY_SPAN, new Uint8Array(0), REPLICAS_KEY))).toThrow(
+      'replicas owner',
+    )
+  })
 
-    expect(() => unmarshalWallEntry(TOPIC, tampered)).toThrow()
+  it('rejects a signature that recovers another owner', () => {
+    const otherRecovery = MAINNET_ENTRY.data.toUint8Array()
+    otherRecovery[96] = 28
+
+    expect(() => unmarshalWallEntry(TOPIC, otherRecovery)).toThrow('is not on the wall')
   })
 })
