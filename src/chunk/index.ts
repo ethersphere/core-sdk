@@ -17,3 +17,11 @@ export { ChunkSplitter } from './chunk-splitter.js'
 export type { ChunkSplitterOptions, SplitChunk } from './chunk-splitter.js'
 export { ChunkJoiner } from './joiner.js'
 export type { ByteRange, ChunkJoinerOptions } from './joiner.js'
+export {
+  findWallSpan,
+  makeWallEntry,
+  makeWallEntryIdentifier,
+  unmarshalWallEntry,
+  WALL_PROXIMITY,
+  wallAnchor,
+} from './wall.js'
