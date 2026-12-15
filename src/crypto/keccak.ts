@@ -62,12 +62,17 @@ const IOTA_CONSTANTS = [
   0x80000001, 0x80000000, 0x80008008,
 ]
 
+// Not a plain array: V8 hashes ~10x slower on one once Array.prototype changes after the first hash.
+function createState(): KeccakState {
+  return new Int32Array(50) as unknown as KeccakState
+}
+
 /**
  * Hashes `bytes` with Keccak-256 (the original, pre-NIST-finalization
  * padding used by Ethereum/Swarm - not FIPS-202 SHA3-256).
  */
 export function keccak256(bytes: Uint8Array): Uint8Array {
-  return squeeze(absorb(new Array(50).fill(0) as KeccakState, divideToBlocks(bytes, 0b00000001)))
+  return squeeze(absorb(createState(), divideToBlocks(bytes, 0b00000001)))
 }
 
 const RATE = 136
@@ -76,7 +81,7 @@ const RATE = 136
  * Keccak-256 for inputs shorter than one 136-byte block, reusing its buffers so hot loops don't allocate.
  */
 export class SingleBlockKeccak256 {
-  private readonly state = new Array(50).fill(0) as KeccakState
+  private readonly state = createState()
   private readonly block = new Uint8Array(RATE)
   private readonly view = new DataView(this.block.buffer)
 
