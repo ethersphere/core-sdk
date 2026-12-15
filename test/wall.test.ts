@@ -32,6 +32,13 @@ const MAINNET_ENTRY = {
     'e19f000000000000',
 }
 
+// Built by makeWallEntry(TOPIC, TEST_KEY) and stored on mainnet through Bee 2.8.3.
+const TEST_KEY_ENTRY =
+  '2084d996c73aded06c4a532456ad3e85b72ebae007a8d8f3646696d21a3dd066' +
+  'e1f3f8ef72372915d172a7b8f9a73ab09cd08a7ae50093cf482c8cea26000649484d91cfdaaac58b789646e0a8b2ca919039da889ecd18a89a5f12e9829c87021b' +
+  'ae0c000000000000'
+const TEST_KEY_ENTRY_ADDRESS = 'b57989e6c762755ee2705c4ba9f88140e21d7323cd30a49841552f2cf960be35'
+
 // Also stored on mainnet, with the span field's own (little-endian) bytes hashed into the identifier.
 const SPAN_BYTES_IDENTIFIER_ENTRY =
   'e65c18b897ebb2f2bdc4d579c896b23526b4d7e07641f724156107019e8dbe09' +
@@ -118,6 +125,13 @@ describe('makeWallEntry', () => {
     expect(entry.identifier.toHex()).toBe(makeWallEntryIdentifier(TOPIC, TEST_KEY_SPAN).toHex())
     expect(entry.owner.toHex()).toBe(TEST_KEY.publicKey().address().toHex())
     expect(entry.address.toHex().slice(0, WALL_PROXIMITY / 4)).toBe(ANCHOR.slice(0, WALL_PROXIMITY / 4))
+  })
+
+  it('builds exactly the entry Bee stored on mainnet for the test key', () => {
+    const entry = makeWallEntry(TOPIC, TEST_KEY)
+
+    expect(new Bytes(entry.data).toHex()).toBe(TEST_KEY_ENTRY)
+    expect(entry.address.toHex()).toBe(TEST_KEY_ENTRY_ADDRESS)
   })
 
   it('round-trips through unmarshalWallEntry', () => {
