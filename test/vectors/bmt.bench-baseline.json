@@ -5,19 +5,19 @@
     "ci": false
   },
   "calculateChunkAddress full 4096-byte chunk": {
-    "mean": 0.18828438893072386,
-    "hz": 5311.114775255922
+    "mean": 0.1619712319403969,
+    "hz": 6173.935877501912
   },
   "calculateChunkAddress short 100-byte chunk": {
-    "mean": 0.01389764989715896,
-    "hz": 71954.61156381741
+    "mean": 0.012232303870241974,
+    "hz": 81750.74872303825
   },
   "calculateChunkAddress intermediate chunk with 64 references": {
-    "mean": 0.0932354667163888,
-    "hz": 10725.532195187921
+    "mean": 0.08252658838092174,
+    "hz": 12117.306914279001
   },
   "ChunkBuilder.hash full 4096-byte chunk": {
-    "mean": 0.1837027806759767,
-    "hz": 5443.575738593992
+    "mean": 0.1610151757887933,
+    "hz": 6210.59471631245
   }
 }

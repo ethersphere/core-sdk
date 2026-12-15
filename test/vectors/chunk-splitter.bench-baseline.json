@@ -5,23 +5,23 @@
     "ci": false
   },
   "ChunkSplitter.root 1MB payload": {
-    "mean": 49.82656827272729,
-    "hz": 20.069614156978833
+    "mean": 42.2800349166667,
+    "hz": 23.651825311189658
   },
   "ChunkSplitter.split 1MB payload": {
-    "mean": 50.5113625,
-    "hz": 19.79752575472499
+    "mean": 42.177770750000015,
+    "hz": 23.709171495271587
   },
   "ChunkSplitter.split 1MB payload at redundancy level 2": {
-    "mean": 123.17282489999998,
-    "hz": 8.118673910514495
+    "mean": 107.71078779999993,
+    "hz": 9.284121121245764
   },
   "ChunkSplitter.split 1MB encrypted payload": {
-    "mean": 149.69749980000006,
-    "hz": 6.680138287787219
+    "mean": 129.4921165,
+    "hz": 7.722477839027366
   },
   "ChunkSplitter.split 1MB encrypted payload at redundancy level 2": {
-    "mean": 226.78224999999992,
-    "hz": 4.409516176861286
+    "mean": 203.47814989999978,
+    "hz": 4.914532594735378
   }
 }

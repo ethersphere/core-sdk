@@ -1,3 +1,4 @@
+import { keccak_256 } from '@noble/hashes/sha3.js'
 import { describe, expect, it } from 'vitest'
 import { keccak256, SingleBlockKeccak256 } from '../src/crypto/keccak.js'
 
@@ -22,6 +23,22 @@ describe('keccak256', () => {
   it('is deterministic across multiple blocks (regression guard, not an independently-verified vector)', () => {
     const input = new Uint8Array(4096).fill(0x42)
     expect(toHex(keccak256(input))).toBe('10595bb007e0aaedd221ba0eb3eb7603349721234ea88737d518256eaf4cd237')
+  })
+})
+
+describe('keccak256 against @noble/hashes', () => {
+  const input = Uint8Array.from({ length: 136 * 4 + 1 }, (_, i) => (i * 37 + 11) % 256)
+
+  it('matches for every input length across the first four block boundaries', () => {
+    for (let length = 0; length <= input.length; length++) {
+      const bytes = input.subarray(0, length)
+      expect(toHex(keccak256(bytes))).toBe(toHex(keccak_256(bytes)))
+    }
+  })
+
+  it('matches for a view that starts inside its buffer', () => {
+    const bytes = input.subarray(19, 19 + 300)
+    expect(toHex(keccak256(bytes))).toBe(toHex(keccak_256(bytes)))
   })
 })
 
