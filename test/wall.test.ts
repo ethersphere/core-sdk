@@ -38,12 +38,31 @@ const MAINNET_ENTRY = {
   ),
 }
 
-// Built by makeWallEntry(TOPIC, TEST_KEY) and stored on mainnet through Bee 2.8.3.
-const TEST_KEY_ENTRY =
-  '2084d996c73aded06c4a532456ad3e85b72ebae007a8d8f3646696d21a3dd066' +
-  'e1f3f8ef72372915d172a7b8f9a73ab09cd08a7ae50093cf482c8cea26000649484d91cfdaaac58b789646e0a8b2ca919039da889ecd18a89a5f12e9829c87021b' +
-  'ae0c000000000000'
-const TEST_KEY_ENTRY_ADDRESS = 'b57989e6c762755ee2705c4ba9f88140e21d7323cd30a49841552f2cf960be35'
+// Vectors produced by Bee v2.8.4's pkg/feeds, pkg/cac and pkg/soc for these keys; the first is also stored on mainnet.
+const BEE_VECTORS = [
+  {
+    label: 'private key 1',
+    key: 1n,
+    owner: '7e5f4552091a69125d5dfcb7b8c2659029395bdf',
+    span: 3246n,
+    address: 'b57989e6c762755ee2705c4ba9f88140e21d7323cd30a49841552f2cf960be35',
+    data:
+      '2084d996c73aded06c4a532456ad3e85b72ebae007a8d8f3646696d21a3dd066' +
+      'e1f3f8ef72372915d172a7b8f9a73ab09cd08a7ae50093cf482c8cea26000649484d91cfdaaac58b789646e0a8b2ca919039da889ecd18a89a5f12e9829c87021b' +
+      'ae0c000000000000',
+  },
+  {
+    label: 'private key 0x1234567890abcdef',
+    key: 0x1234567890abcdefn,
+    owner: 'ab615a1598370c1f9756290ea874faa4b2185abd',
+    span: 15094n,
+    address: 'b5794a43defcbde83976ebd752f6b12411ec077dc7bff204fe0d355badd23f3a',
+    data:
+      '84ac2948d34b108a666aa545e34291272902eae480e920508d3a8a994915c0cc' +
+      '7634f1879fafc13dc9f4de982e91823d8b2bca982e8c5e16c19f2748b1b215822f14da610ac01516870280876d5750c7f7328c401cc49fec1556c1db595561421b' +
+      'f63a000000000000',
+  },
+]
 
 // Also stored on mainnet, with the span field's own (little-endian) bytes hashed into the identifier.
 const SPAN_BYTES_IDENTIFIER_ENTRY = new Bytes(
@@ -131,12 +150,17 @@ describe('makeWallEntry', () => {
     expect(proximityToAnchor(entry.address.toUint8Array())).toBeGreaterThanOrEqual(WALL_PROXIMITY)
   })
 
-  it('builds exactly the entry Bee stored on mainnet for the test key', () => {
-    const entry = makeWallEntry(TOPIC, TEST_KEY)
+  it.each(BEE_VECTORS)(
+    'builds the same entry as Bee with $label',
+    ({ key, span, address, data }) => {
+      const entry = makeWallEntry(TOPIC, new PrivateKey(numberToUint256(key, 'BE')))
 
-    expect(new Bytes(entry.data).toHex()).toBe(TEST_KEY_ENTRY)
-    expect(entry.address.toHex()).toBe(TEST_KEY_ENTRY_ADDRESS)
-  })
+      expect(entry.span.toBigInt()).toBe(span)
+      expect(entry.address.toHex()).toBe(address)
+      expect(new Bytes(entry.data).toHex()).toBe(data)
+    },
+    30_000,
+  )
 
   it('round-trips every field through unmarshalWallEntry', () => {
     const entry = makeWallEntry(TOPIC, TEST_KEY)
@@ -188,6 +212,14 @@ describe('makeWallEntry', () => {
 })
 
 describe('unmarshalWallEntry', () => {
+  it.each(BEE_VECTORS)('accepts the entry Bee builds with $label', ({ owner, span, address, data }) => {
+    const entry = unmarshalWallEntry(TOPIC, new Bytes(data))
+
+    expect(entry.owner.toHex()).toBe(owner)
+    expect(entry.span.toBigInt()).toBe(span)
+    expect(entry.address.toHex()).toBe(address)
+  })
+
   it('accepts the mainnet entry and recovers its owner and span', () => {
     const entry = unmarshalWallEntry(TOPIC, MAINNET_ENTRY.data)
 
