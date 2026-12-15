@@ -1,58 +1,5 @@
 import { partition } from '../bytes/encoding.js'
 
-type KeccakState = [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-]
-
 const IOTA_CONSTANTS = [
   0x00000000, 0x00000001, 0x00000000, 0x00008082, 0x80000000, 0x0000808a, 0x80000000, 0x80008000, 0x00000000,
   0x0000808b, 0x00000000, 0x80000001, 0x80000000, 0x80008081, 0x80000000, 0x00008009, 0x00000000, 0x0000008a,
@@ -63,8 +10,8 @@ const IOTA_CONSTANTS = [
 ]
 
 // Typed here and held in locals below: V8 slows down on a plain array once Array.prototype changes.
-function createState(): KeccakState {
-  return new Int32Array(50) as unknown as KeccakState
+function createState(): Int32Array {
+  return new Int32Array(50)
 }
 
 /**
@@ -102,10 +49,14 @@ export class SingleBlockKeccak256 {
       state[i] = 0
     }
     keccakPermutate(state)
-    for (let i = 0; i < 8; i += 2) {
-      writeInt32LE(output, outputOffset + i * 4, state[i + 1]!)
-      writeInt32LE(output, outputOffset + i * 4 + 4, state[i]!)
-    }
+    writeDigest(state, output, outputOffset)
+  }
+}
+
+function writeDigest(state: Int32Array, output: Uint8Array, outputOffset: number): void {
+  for (let i = 0; i < 8; i += 2) {
+    writeInt32LE(output, outputOffset + i * 4, state[i + 1]!)
+    writeInt32LE(output, outputOffset + i * 4 + 4, state[i]!)
   }
 }
 
@@ -121,7 +72,7 @@ function writeInt32LE(output: Uint8Array, offset: number, value: number): void {
 // array's known length). Asserted inline rather than through a shared helper
 // function: routing different-shaped arrays through one function's `arr[i]`
 // makes V8's inline cache go megamorphic, measured at ~30-35% slower.
-function absorb(state: KeccakState, blocks: number[][]): KeccakState {
+function absorb(state: Int32Array, blocks: number[][]): Int32Array {
   for (const block of blocks) {
     for (let i = 0; i < 34; i += 2) {
       state[i] = state[i]! ^ block[i + 1]!
@@ -132,57 +83,57 @@ function absorb(state: KeccakState, blocks: number[][]): KeccakState {
   return state
 }
 
-function keccakPermutate(state: KeccakState) {
-  let s0 = state[0]
-  let s1 = state[1]
-  let s2 = state[2]
-  let s3 = state[3]
-  let s4 = state[4]
-  let s5 = state[5]
-  let s6 = state[6]
-  let s7 = state[7]
-  let s8 = state[8]
-  let s9 = state[9]
-  let s10 = state[10]
-  let s11 = state[11]
-  let s12 = state[12]
-  let s13 = state[13]
-  let s14 = state[14]
-  let s15 = state[15]
-  let s16 = state[16]
-  let s17 = state[17]
-  let s18 = state[18]
-  let s19 = state[19]
-  let s20 = state[20]
-  let s21 = state[21]
-  let s22 = state[22]
-  let s23 = state[23]
-  let s24 = state[24]
-  let s25 = state[25]
-  let s26 = state[26]
-  let s27 = state[27]
-  let s28 = state[28]
-  let s29 = state[29]
-  let s30 = state[30]
-  let s31 = state[31]
-  let s32 = state[32]
-  let s33 = state[33]
-  let s34 = state[34]
-  let s35 = state[35]
-  let s36 = state[36]
-  let s37 = state[37]
-  let s38 = state[38]
-  let s39 = state[39]
-  let s40 = state[40]
-  let s41 = state[41]
-  let s42 = state[42]
-  let s43 = state[43]
-  let s44 = state[44]
-  let s45 = state[45]
-  let s46 = state[46]
-  let s47 = state[47]
-  let s48 = state[48]
-  let s49 = state[49]
+function keccakPermutate(state: Int32Array) {
+  let s0 = state[0]!
+  let s1 = state[1]!
+  let s2 = state[2]!
+  let s3 = state[3]!
+  let s4 = state[4]!
+  let s5 = state[5]!
+  let s6 = state[6]!
+  let s7 = state[7]!
+  let s8 = state[8]!
+  let s9 = state[9]!
+  let s10 = state[10]!
+  let s11 = state[11]!
+  let s12 = state[12]!
+  let s13 = state[13]!
+  let s14 = state[14]!
+  let s15 = state[15]!
+  let s16 = state[16]!
+  let s17 = state[17]!
+  let s18 = state[18]!
+  let s19 = state[19]!
+  let s20 = state[20]!
+  let s21 = state[21]!
+  let s22 = state[22]!
+  let s23 = state[23]!
+  let s24 = state[24]!
+  let s25 = state[25]!
+  let s26 = state[26]!
+  let s27 = state[27]!
+  let s28 = state[28]!
+  let s29 = state[29]!
+  let s30 = state[30]!
+  let s31 = state[31]!
+  let s32 = state[32]!
+  let s33 = state[33]!
+  let s34 = state[34]!
+  let s35 = state[35]!
+  let s36 = state[36]!
+  let s37 = state[37]!
+  let s38 = state[38]!
+  let s39 = state[39]!
+  let s40 = state[40]!
+  let s41 = state[41]!
+  let s42 = state[42]!
+  let s43 = state[43]!
+  let s44 = state[44]!
+  let s45 = state[45]!
+  let s46 = state[46]!
+  let s47 = state[47]!
+  let s48 = state[48]!
+  let s49 = state[49]!
 
   for (let round = 0; round < 24; round++) {
     // theta
@@ -458,39 +409,8 @@ function bytesToNumbers(bytes: Uint8Array): number[] {
   return numbers
 }
 
-function squeeze(state: KeccakState): Uint8Array {
-  return new Uint8Array([
-    state[1],
-    state[1] >> -24,
-    state[1] >> -16,
-    state[1] >> -8,
-    state[0],
-    state[0] >> 8,
-    state[0] >> 16,
-    state[0] >> 24,
-    state[3],
-    state[3] >> -24,
-    state[3] >> -16,
-    state[3] >> -8,
-    state[2],
-    state[2] >> 8,
-    state[2] >> 16,
-    state[2] >> 24,
-    state[5],
-    state[5] >> -24,
-    state[5] >> -16,
-    state[5] >> -8,
-    state[4],
-    state[4] >> 8,
-    state[4] >> 16,
-    state[4] >> 24,
-    state[7],
-    state[7] >> -24,
-    state[7] >> -16,
-    state[7] >> -8,
-    state[6],
-    state[6] >> 8,
-    state[6] >> 16,
-    state[6] >> 24,
-  ])
+function squeeze(state: Int32Array): Uint8Array {
+  const digest = new Uint8Array(32)
+  writeDigest(state, digest, 0)
+  return digest
 }
