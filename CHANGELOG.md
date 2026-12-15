@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/ethersphere/core-sdk/compare/core-sdk-v2.1.0...core-sdk-v2.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep keccak256 fast when Array.prototype changes after it has run ([#64](https://github.com/ethersphere/core-sdk/issues/64)) ([a836cc8](https://github.com/ethersphere/core-sdk/commit/a836cc8e865907f0760b0f437e3c6d3db6431c80))
+
 ## [2.1.0](https://github.com/ethersphere/core-sdk/compare/core-sdk-v2.0.0...core-sdk-v2.1.0) (2026-12-14)
 
 
