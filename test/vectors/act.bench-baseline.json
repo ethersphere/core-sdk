@@ -1,0 +1,19 @@
+{
+  "_env": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "ci": false
+  },
+  "deserializeGranteeList 2000 grantees": {
+    "mean": 12.231645365853662,
+    "hz": 81.75514986656161
+  },
+  "Act.updateGrantees create a history with 100 grantees": {
+    "mean": 200.3920583,
+    "hz": 4.990217718623033
+  },
+  "Act.updateGrantees revoke one of 100 grantees": {
+    "mean": 205.478525,
+    "hz": 4.8666886235435065
+  }
+}

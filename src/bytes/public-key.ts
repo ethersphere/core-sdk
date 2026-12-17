@@ -3,19 +3,32 @@ import { Bytes } from './bytes.js'
 import { numberToUint256, uint256ToNumber, uint8ArrayToHex } from './encoding.js'
 import { EthAddress } from './eth-address.js'
 
+const COMPRESSED_LENGTH = 33
+const PREFIXED_LENGTH = 65
+const UNCOMPRESSED_PREFIX = 0x04
+
 /**
- * A secp256k1 public key, stored uncompressed (64 bytes: x || y). Also
- * accepts a 33-byte compressed key, decompressing it in the constructor.
+ * A secp256k1 public key, stored uncompressed (64 bytes: x || y).
  */
 export class PublicKey extends Bytes {
   static readonly LENGTH = 64
 
+  /**
+   * Accepts 64 bytes (x || y), 65 bytes (0x04 || x || y, as Bee and ethers print it) or a 33-byte compressed key.
+   */
   constructor(bytes: Uint8Array | string | Bytes) {
-    const uncompressed = new Bytes(bytes)
+    const input = new Bytes(bytes)
 
-    if (uncompressed.length === 33) {
-      const [x, y] = publicKeyFromCompressed(uncompressed.toUint8Array())
+    if (input.length === COMPRESSED_LENGTH) {
+      const [x, y] = publicKeyFromCompressed(input.toUint8Array())
       super(Bytes.concat(numberToUint256(x, 'BE'), numberToUint256(y, 'BE')), 64)
+    } else if (input.length === PREFIXED_LENGTH) {
+      const prefix = input.toUint8Array()[0]!
+
+      if (prefix !== UNCOMPRESSED_PREFIX) {
+        throw new Error(`PublicKey#constructor: 65-byte key must start with 0x04, got 0x${prefix.toString(16)}`)
+      }
+      super(input.toUint8Array().slice(1), 64)
     } else {
       super(bytes, 64)
     }
