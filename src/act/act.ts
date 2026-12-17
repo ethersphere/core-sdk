@@ -1,3 +1,5 @@
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { Bytes } from '../bytes/bytes.js'
 import { uint64ToNumber } from '../bytes/encoding.js'
 import { PrivateKey } from '../bytes/private-key.js'
 import { PublicKey } from '../bytes/public-key.js'
@@ -37,10 +39,10 @@ const ENCRYPTED_REFERENCE_LENGTH = 64
 export type ActChunkFetcher = (address: Reference) => Promise<Uint8Array>
 export type ActChunkSink = (chunk: SplitChunk) => Promise<void>
 
-type KeyInput = PrivateKey | Uint8Array | string
-type PublicKeyInput = PublicKey | Uint8Array | string
-type ReferenceInput = Reference | Uint8Array | string
-type ActReferenceInput = ActReference | Uint8Array | string
+type KeyInput = Bytes | Uint8Array | string
+type PublicKeyInput = Bytes | Uint8Array | string
+type ReferenceInput = Bytes | Uint8Array | string
+type ActReferenceInput = Bytes | Uint8Array | string
 
 export interface ActSourceOptions {
   random?: (length: number) => Uint8Array
@@ -149,7 +151,13 @@ function parse<T>(code: ActErrorCode, name: string, build: () => T): T {
 }
 
 function toPrivateKey(key: KeyInput): PrivateKey {
-  return parse('INVALID_INPUT', 'privateKey', () => new PrivateKey(key))
+  const privateKey = parse('INVALID_INPUT', 'privateKey', () => new PrivateKey(key))
+
+  if (!secp256k1.utils.isValidSecretKey(privateKey.toUint8Array())) {
+    throw new ActError('INVALID_INPUT', 'Invalid privateKey: not a secp256k1 private key')
+  }
+
+  return privateKey
 }
 
 function toReference(name: string, reference: ReferenceInput): Reference {
@@ -169,11 +177,22 @@ function toPublicKey(key: PublicKeyInput): PublicKey {
   })
 }
 
+function assertCallbacks({ fetch, onChunk }: { fetch: unknown; onChunk?: unknown }): void {
+  if (typeof fetch !== 'function') {
+    throw new ActError('INVALID_INPUT', 'Invalid fetch: not a function')
+  }
+
+  if (onChunk !== undefined && typeof onChunk !== 'function') {
+    throw new ActError('INVALID_INPUT', 'Invalid onChunk: not a function')
+  }
+}
+
 // Errors thrown by the caller's fetch and onChunk pass through; anything else unexpected is bad stored data.
 async function withActErrors<O extends { fetch: ActChunkFetcher; onChunk?: ActChunkSink }, R>(
   options: O,
   run: (options: O) => Promise<R>,
 ): Promise<R> {
+  assertCallbacks(options)
   const callerErrors = new Set<unknown>()
   const passThrough =
     <A, T>(callback: (argument: A) => Promise<T>) =>
@@ -285,16 +304,6 @@ function assertPublisher(table: AccessTable, privateKey: PrivateKey): void {
   }
 }
 
-function addGrantee(
-  table: AccessTable,
-  privateKey: PrivateKey,
-  publisher: PublicKey,
-  grantee: PublicKey,
-  actNonce: bigint,
-): void {
-  addEntry(table, privateKey, grantee, getAccessKey(table, privateKey, publisher, actNonce), actNonce)
-}
-
 function newActWithPublisher(
   privateKey: PrivateKey,
   previousNonce: bigint,
@@ -341,10 +350,6 @@ async function saveHistoryAndAct(
   onChunk: ActChunkSink,
   sources: Sources,
 ): Promise<{ history: Reference; act: Reference; timestamp: bigint }> {
-  if (!table.hasChanges()) {
-    throw new ActError('NOTHING_TO_UPDATE', 'Nothing to save in the ACT')
-  }
-
   const act = await ChunkSplitter.split(table.serialize(), { onChunk })
   const timestamp = await nextHistoryTimestamp(history, sources)
   await history.add(timestamp, act, { ...metadata, [ACT_NONCE_KEY]: actNonce.toString() })
@@ -501,8 +506,14 @@ async function updateGrantees(options: ActUpdateOptions, src: Sources): Promise<
     Object.assign(loaded, newActWithPublisher(privateKey, loaded.actNonce, src))
   }
 
+  const accessKey = getAccessKey(loaded.table, privateKey, publisher, loaded.actNonce)
+
   for (const grantee of change.granteesToAdd) {
-    addGrantee(loaded.table, privateKey, publisher, grantee, loaded.actNonce)
+    addEntry(loaded.table, privateKey, grantee, accessKey, loaded.actNonce)
+  }
+
+  if (!loaded.table.hasChanges()) {
+    throw new ActError('NOTHING_TO_UPDATE', 'Nothing to save in the ACT')
   }
 
   const granteeList = await saveGranteeList(privateKey, change.grantees, options.onChunk, src)

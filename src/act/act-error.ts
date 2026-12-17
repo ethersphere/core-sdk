@@ -18,9 +18,6 @@ export type ActErrorCode =
 export class ActError extends Error {
   readonly code: ActErrorCode
 
-  /**
-   * Creates an error with a machine-readable `code` and a message for people.
-   */
   constructor(code: ActErrorCode, message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'ActError'

@@ -6,16 +6,18 @@ import { assertOnCurve } from './keys.js'
 const SERIALIZED_KEY_LENGTH = 65
 const UNCOMPRESSED_PREFIX = 0x04
 
-function contains(keys: PublicKey[], key: PublicKey): boolean {
-  return keys.some(candidate => candidate.equals(key))
+function hexSet(keys: PublicKey[]): Set<string> {
+  return new Set(keys.map(key => key.toHex()))
 }
 
 export function withoutKey(keys: PublicKey[], key: PublicKey): PublicKey[] {
-  return keys.filter(candidate => !candidate.equals(key))
+  const hex = key.toHex()
+
+  return keys.filter(candidate => candidate.toHex() !== hex)
 }
 
 export function dedupe(keys: PublicKey[]): PublicKey[] {
-  return keys.reduce<PublicKey[]>((unique, key) => (contains(unique, key) ? unique : [...unique, key]), [])
+  return [...new Map(keys.map(key => [key.toHex(), key])).values()]
 }
 
 export function serializeGranteeList(keys: PublicKey[]): Uint8Array {
@@ -63,7 +65,8 @@ export function removeGrantees(list: PublicKey[], revoke: PublicKey[]): PublicKe
     throw new ActError('GRANTEE_NOT_FOUND', 'No grantee found')
   }
 
-  const missing = revoke.find(key => !contains(list, key))
+  const listed = hexSet(list)
+  const missing = revoke.find(key => !listed.has(key.toHex()))
 
   if (missing) {
     throw new ActError(
@@ -72,5 +75,7 @@ export function removeGrantees(list: PublicKey[], revoke: PublicKey[]): PublicKe
     )
   }
 
-  return list.filter(key => !contains(revoke, key))
+  const revoked = hexSet(revoke)
+
+  return list.filter(key => !revoked.has(key.toHex()))
 }

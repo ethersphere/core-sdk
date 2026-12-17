@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { AccessTable } from '../src/act/access-table.js'
-import { Act, actWithSources } from '../src/act/act.js'
+import { Act, ActChunkFetcher, ActChunkSink, actWithSources } from '../src/act/act.js'
 import { ActError, ActErrorCode } from '../src/act/act-error.js'
 import { ActReference } from '../src/act/act-reference.js'
-import { addGrantees, deserializeGranteeList, removeGrantees, serializeGranteeList } from '../src/act/grantee-list.js'
+import {
+  addGrantees,
+  dedupe,
+  deserializeGranteeList,
+  removeGrantees,
+  serializeGranteeList,
+} from '../src/act/grantee-list.js'
 import { ActHistory } from '../src/act/history.js'
 import { accessKeyWrapKey, granteeListKey, lookupKey, sharedSecret, transcrypt } from '../src/act/keys.js'
 import { Bytes } from '../src/bytes/bytes.js'
@@ -1007,6 +1013,45 @@ describe('Act public keys', () => {
       ).toHex(),
     ).toBe(content('a').toHex())
   })
+
+  it('accepts plain Bytes for every key and reference', async () => {
+    const env = setup()
+    const bytes = (value: Bytes) => new Bytes(value.toUint8Array())
+    const granted = await act(env).updateGrantees({
+      ...io(env),
+      privateKey: bytes(publisher),
+      add: [bytes(alice.publicKey())],
+    })
+    const updated = await act(env).updateGrantees({
+      ...io(env),
+      privateKey: bytes(publisher),
+      history: bytes(granted.history),
+      granteeList: bytes(granted.granteeList),
+      revoke: [bytes(alice.publicKey())],
+      add: [bytes(bob.publicKey())],
+    })
+    const { reference } = await act(env).encryptReference({
+      ...io(env),
+      privateKey: bytes(publisher),
+      reference: bytes(content('a')),
+      history: bytes(updated.history),
+    })
+    const decrypted = await Act.decryptReference({
+      privateKey: bytes(bob),
+      publisher: bytes(publisher.publicKey()),
+      reference: bytes(reference),
+      history: bytes(updated.history),
+      fetch: env.fetch,
+    })
+    const listed = await Act.getGrantees({
+      privateKey: bytes(publisher),
+      granteeList: bytes(updated.granteeList),
+      fetch: env.fetch,
+    })
+
+    expect(decrypted.toHex()).toBe(content('a').toHex())
+    expect(hexes(listed)).toEqual(hexes([bob.publicKey()]))
+  })
 })
 
 describe('Act errors', () => {
@@ -1043,6 +1088,21 @@ describe('Act errors', () => {
       Act.updateGrantees({ ...io(env), privateKey: publisher, granteeList, add: [bob.publicKey()] }),
       'INVALID_INPUT',
       'granteeList needs the history',
+    )
+    await expectActError(
+      Act.encryptReference({ ...io(env), privateKey: new Uint8Array(32), reference: content('a') }),
+      'INVALID_INPUT',
+      'Invalid privateKey: not a secp256k1 private key',
+    )
+    await expectActError(
+      Act.decryptReference({ ...reader, fetch: undefined as unknown as ActChunkFetcher }),
+      'INVALID_INPUT',
+      'Invalid fetch: not a function',
+    )
+    await expectActError(
+      Act.updateGrantees({ ...io(env), onChunk: 'upload' as unknown as ActChunkSink, privateKey: publisher }),
+      'INVALID_INPUT',
+      'Invalid onChunk: not a function',
     )
     expect(() => new ActReference('xyz')).toThrow(
       expect.objectContaining({
@@ -1243,6 +1303,23 @@ describe('ACT building blocks', () => {
       bob.publicKey().toHex(),
     ])
     expect(addGrantees([alice.publicKey()], [alice.publicKey(), bob.publicKey(), bob.publicKey()]).length).toBe(2)
+  })
+
+  it('keeps the first position of each grantee when deduplicating', () => {
+    const keys = [bob, alice, bob, carol, alice].map(k => new PublicKey(k.publicKey().toHex()))
+
+    expect(hexes(dedupe(keys))).toEqual(hexes([bob.publicKey(), alice.publicKey(), carol.publicKey()]))
+  })
+
+  it('removes every revoked grantee and keeps the order of the rest', () => {
+    const list = [alice, bob, carol].map(k => k.publicKey())
+
+    expect(hexes(removeGrantees(list, [new PublicKey(bob.publicKey().toHex())]))).toEqual(
+      hexes([alice.publicKey(), carol.publicKey()]),
+    )
+    expect(() => removeGrantees(list, [bob.publicKey(), publisher.publicKey()])).toThrow(
+      `key not in grantee list: ${publisher.publicKey().toCompressedHex()}`,
+    )
   })
 
   it('rejects empty add and remove lists', () => {
