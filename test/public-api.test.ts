@@ -131,7 +131,7 @@ const BPS_EXPORTS = [
   'verifyBpsChunk',
 ]
 
-const ACT_EXPORTS = ['ActReference']
+const ACT_EXPORTS = ['Act', 'ActError', 'ActReference']
 
 // Exports that are data, not callables (e.g. a fixed address constant) -
 // exempted from the "every export is a function" check below.

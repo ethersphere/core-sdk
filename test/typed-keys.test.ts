@@ -1,3 +1,4 @@
+import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { describe, expect, it } from 'vitest'
 import { numberToUint256, uint8ArrayToHex } from '../src/bytes/encoding.js'
 import { EthAddress } from '../src/bytes/eth-address.js'
@@ -36,6 +37,30 @@ describe('PublicKey.address', () => {
   it('matches the well-known address for private key 1', () => {
     const publicKey = new PrivateKey(numberToUint256(1n, 'BE')).publicKey()
     expect(publicKey.address().toHex()).toBe(PRIVATE_KEY_ONE_ADDRESS)
+  })
+})
+
+describe('PublicKey 65-byte uncompressed form', () => {
+  const privateKey = new PrivateKey(numberToUint256(777n, 'BE'))
+  const prefixed = secp256k1.getPublicKey(privateKey.toUint8Array(), false)
+
+  it('accepts the 0x04-prefixed key that secp256k1 libraries produce', () => {
+    expect(prefixed.length).toBe(65)
+    expect(new PublicKey(prefixed).toHex()).toBe(privateKey.publicKey().toHex())
+  })
+
+  it('accepts it as hex, with or without 0x', () => {
+    const hex = uint8ArrayToHex(prefixed)
+
+    expect(new PublicKey(hex).toHex()).toBe(privateKey.publicKey().toHex())
+    expect(new PublicKey(`0x${hex}`).toHex()).toBe(privateKey.publicKey().toHex())
+  })
+
+  it('rejects a 65-byte key with another prefix', () => {
+    const hybrid = prefixed.slice()
+    hybrid[0] = 0x06
+
+    expect(() => new PublicKey(hybrid)).toThrow('PublicKey#constructor: 65-byte key must start with 0x04, got 0x6')
   })
 })
 
