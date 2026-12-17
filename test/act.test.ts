@@ -1014,38 +1014,39 @@ describe('Act public keys', () => {
     ).toBe(content('a').toHex())
   })
 
-  it('accepts plain Bytes for every key and reference', async () => {
+  it('accepts Uint8Array and hex for every key and reference', async () => {
     const env = setup()
-    const bytes = (value: Bytes) => new Bytes(value.toUint8Array())
+    const raw = (value: Bytes) => value.toUint8Array()
+    const hex = (value: Bytes) => value.toHex()
     const granted = await act(env).updateGrantees({
       ...io(env),
-      privateKey: bytes(publisher),
-      add: [bytes(alice.publicKey())],
+      privateKey: raw(publisher),
+      add: [hex(alice.publicKey())],
     })
     const updated = await act(env).updateGrantees({
       ...io(env),
-      privateKey: bytes(publisher),
-      history: bytes(granted.history),
-      granteeList: bytes(granted.granteeList),
-      revoke: [bytes(alice.publicKey())],
-      add: [bytes(bob.publicKey())],
+      privateKey: hex(publisher),
+      history: raw(granted.history),
+      granteeList: hex(granted.granteeList),
+      revoke: [raw(alice.publicKey())],
+      add: [raw(bob.publicKey())],
     })
     const { reference } = await act(env).encryptReference({
       ...io(env),
-      privateKey: bytes(publisher),
-      reference: bytes(content('a')),
-      history: bytes(updated.history),
+      privateKey: raw(publisher),
+      reference: hex(content('a')),
+      history: hex(updated.history),
     })
     const decrypted = await Act.decryptReference({
-      privateKey: bytes(bob),
-      publisher: bytes(publisher.publicKey()),
-      reference: bytes(reference),
-      history: bytes(updated.history),
+      privateKey: hex(bob),
+      publisher: raw(publisher.publicKey()),
+      reference: raw(reference),
+      history: hex(updated.history),
       fetch: env.fetch,
     })
     const listed = await Act.getGrantees({
-      privateKey: bytes(publisher),
-      granteeList: bytes(updated.granteeList),
+      privateKey: raw(publisher),
+      granteeList: raw(updated.granteeList),
       fetch: env.fetch,
     })
 

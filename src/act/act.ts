@@ -1,5 +1,4 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js'
-import { Bytes } from '../bytes/bytes.js'
 import { uint64ToNumber } from '../bytes/encoding.js'
 import { PrivateKey } from '../bytes/private-key.js'
 import { PublicKey } from '../bytes/public-key.js'
@@ -39,10 +38,10 @@ const ENCRYPTED_REFERENCE_LENGTH = 64
 export type ActChunkFetcher = (address: Reference) => Promise<Uint8Array>
 export type ActChunkSink = (chunk: SplitChunk) => Promise<void>
 
-type KeyInput = Bytes | Uint8Array | string
-type PublicKeyInput = Bytes | Uint8Array | string
-type ReferenceInput = Bytes | Uint8Array | string
-type ActReferenceInput = Bytes | Uint8Array | string
+type KeyInput = PrivateKey | Uint8Array | string
+type PublicKeyInput = PublicKey | Uint8Array | string
+type ReferenceInput = Reference | Uint8Array | string
+type ActReferenceInput = ActReference | Uint8Array | string
 
 export interface ActSourceOptions {
   random?: (length: number) => Uint8Array
